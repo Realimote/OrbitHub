@@ -28,7 +28,7 @@
 | [`SECURITY.md`](SECURITY.md) | 威胁模型、钩子安全、提权、配置执行、已知限制 |
 | [`GLOSSARY.md`](GLOSSARY.md) | 中英术语表 |
 | [`diagrams/`](diagrams/) | 两张图的 Archify JSON 源文件与重生成说明 |
-| [`assets/`](assets/) | README 使用的架构图/状态机预览 |
+| [`assets/`](assets/) | 应用图标（[SVG](assets/orbit-hub.svg) · [Windows ICO](assets/orbit-hub.ico)）、架构图和状态机预览 |
 
 ## 两张交互图
 

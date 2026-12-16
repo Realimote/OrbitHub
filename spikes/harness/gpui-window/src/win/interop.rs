@@ -243,73 +243,176 @@ fn is_foreground(hwnd: HWND) -> bool {
     foreground_window() == Some(hwnd)
 }
 
-/// Acquire keyboard focus for `hwnd`, with exactly one `AttachThreadInput` retry.
-///
-/// Returns `Ok(false)` if the window could not be verified as foreground; the
-/// caller must then not show the launcher and raise a toast (A-005).
-pub fn acquire_foreground(hwnd: HWND) -> SpikeResult<bool> {
-    if is_foreground(hwnd) {
-        return Ok(true);
+/// Only the owner thread can verify native keyboard focus after detaching.
+pub fn keyboard_focus(hwnd: HWND) -> bool {
+    if !is_foreground(hwnd) {
+        return false;
     }
-    // Attempt 1: plain SetForegroundWindow (works when our process owns the
-    // current foreground or was started by it).
-    // SAFETY: our own HWND.
-    let _ = unsafe { SetForegroundWindow(hwnd) };
-    if is_foreground(hwnd) {
-        return Ok(true);
-    }
-
-    // Attempt 2: briefly attach to the thread that actually has foreground
-    // input. The launcher's window ordinarily belongs to the calling thread.
-    let Some(foreground) = foreground_window() else {
-        return Ok(false);
-    };
-    // SAFETY: the current foreground HWND is a valid argument (zero on failure).
-    let foreground_thread = unsafe { GetWindowThreadProcessId(foreground, None) };
-    let current_thread = unsafe { GetCurrentThreadId() };
-    if foreground_thread != 0 && foreground_thread != current_thread {
-        // SAFETY: AttachThreadInput on valid thread ids; the attachment is undone
-        // unconditionally afterwards.
-        let attached = unsafe { AttachThreadInput(current_thread, foreground_thread, true) };
-        if attached.as_bool() {
-            // SAFETY: retry on the same HWND while the queues are attached.
-            let _ = unsafe { SetForegroundWindow(hwnd) };
-            // SAFETY: balancing the AttachThreadInput above.
-            let _ = unsafe { AttachThreadInput(current_thread, foreground_thread, false) };
-        }
-    }
-    Ok(is_foreground(hwnd))
-}
-
-/// Check actual keyboard focus on the launcher after detaching input queues.
-/// Called on the launcher window's owning thread.
-pub fn focus_launcher(hwnd: HWND) -> SpikeResult<bool> {
-    if !acquire_foreground(hwnd)? {
-        return Ok(false);
-    }
-    // SAFETY: hwnd is owned by this thread and is the verified foreground window.
+    // SAFETY: the verified foreground HWND belongs to the calling thread.
     unsafe {
         if GetFocus() != hwnd {
             let _ = SetFocus(Some(hwnd));
         }
-        Ok(GetFocus() == hwnd && is_foreground(hwnd))
+        GetFocus() == hwnd && is_foreground(hwnd)
     }
 }
 
-/// Give focus back to the window that had it before the launcher opened (A-005).
-///
-/// Best effort: the previous window may have closed while the launcher was up.
-pub fn restore_foreground(previous: Option<HWND>) {
-    let Some(previous) = previous else {
-        return;
+/// Recognize the Windows 11 Start host only by its installed system path.
+/// Neither the process path nor the foreground window title goes to the log.
+pub fn is_start(hwnd: HWND) -> bool {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    // SAFETY: IsWindow accepts any handle; we only act when it is still a window.
-    if !unsafe { IsWindow(Some(previous)) }.as_bool() {
-        return;
+    let mut pid = 0;
+    let mut image = [0u16; 512];
+    let mut len = image.len() as u32;
+    let mut root = [0u16; 260];
+    // SAFETY: handles are queried read-only, both buffers are given their
+    // actual sizes, and every successful OpenProcess is balanced.
+    unsafe {
+        if GetWindowThreadProcessId(hwnd, Some(&mut pid)) == 0 {
+            return false;
+        }
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let result = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(image.as_mut_ptr()),
+            &mut len,
+        );
+        let _ = CloseHandle(process);
+        if result.is_err() {
+            return false;
+        }
+        let n = GetWindowsDirectoryW(Some(&mut root)) as usize;
+        n < root.len()
+            && crate::activation::start_host(
+                &String::from_utf16_lossy(&root[..n]),
+                &String::from_utf16_lossy(&image[..len as usize]),
+            )
     }
-    if let Ok(false) = acquire_foreground(previous) {
-        eprintln!("gpui-window: could not restore focus to the previous window");
+}
+
+/// Ask only the already-open Start menu to dismiss. Never put an Escape in
+/// the global input stream or send anything to the next foreground app.
+pub fn dismiss_start(hwnd: HWND) -> windows::core::Result<bool> {
+    use windows::Win32::Foundation::WPARAM;
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_KEYDOWN, WM_KEYUP};
+    if is_foreground(hwnd) && is_start(hwnd) {
+        let key = WPARAM(usize::from(VK_ESCAPE.0));
+        // SAFETY: targeted at the verified Start host. Value-only key messages,
+        // repeat count 1, scan code 1, previous-state and transition bits on up.
+        unsafe {
+            PostMessageW(Some(hwnd), WM_KEYDOWN, key, LPARAM(0x0001_0001))?;
+            PostMessageW(Some(hwnd), WM_KEYUP, key, LPARAM(0xc001_0001u32 as isize))?;
+        }
+        return Ok(true);
     }
+    Ok(false)
+}
+
+pub fn request_focus(hwnd: HWND) -> bool {
+    // SAFETY: the caller owns this staged window.
+    is_foreground(hwnd) || unsafe { SetForegroundWindow(hwnd) }.as_bool()
+}
+
+pub fn retry_focus(hwnd: HWND, previous: Option<HWND>, id: u64) -> bool {
+    use windows::Win32::Foundation::GetLastError;
+    let now = foreground_window();
+    let target = crate::activation::retry_target(previous, now, hwnd);
+    if now.is_some() && now != previous && now != Some(hwnd) {
+        eprintln!("gpui-window: id={id} focus_retry skipped=foreground_changed");
+        return false;
+    }
+    // SAFETY: a disappeared foreground window yields thread id zero.
+    let foreground = target
+        .map(|window| unsafe { GetWindowThreadProcessId(window, None) })
+        .unwrap_or(0);
+    // SAFETY: no early return, logging, await or GPUI calls while attached.
+    let (status, error, accepted, detached) = unsafe {
+        let current = GetCurrentThreadId();
+        let eligible = foreground != 0 && foreground != current;
+        let attached = eligible && AttachThreadInput(current, foreground, true).as_bool();
+        let (status, error) = if attached {
+            ("attached", 0)
+        } else if eligible {
+            ("failed", GetLastError().0)
+        } else if foreground == current {
+            ("same_thread", 0)
+        } else {
+            ("unavailable", 0)
+        };
+        let accepted = SetForegroundWindow(hwnd).as_bool();
+        let detached = !attached || AttachThreadInput(current, foreground, false).as_bool();
+        (status, error, accepted, detached)
+    };
+    eprintln!("gpui-window: id={id} focus_retry attach={status} error={error} accepted={accepted} detached={detached}");
+    detached
+}
+
+/// Respect the shell's fullscreen Direct3D signal before touching foreground.
+pub fn fullscreen() -> bool {
+    use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+    // SAFETY: the shell supplies the state, no caller-owned pointers.
+    matches!(
+        unsafe { SHQueryUserNotificationState() },
+        Ok(QUNS_RUNNING_D3D_FULL_SCREEN)
+    )
+}
+
+/// Request transfer while the launcher still owns the foreground. Hiding first
+/// can activate a different window, making a later transfer race user input.
+pub fn return_target(launcher: HWND, previous: Option<HWND>) -> Option<HWND> {
+    let target = previous?;
+    // SAFETY: IsWindow accepts arbitrary handles. Never request a transfer
+    // after another application has already acquired the foreground.
+    if target == launcher || !unsafe { IsWindow(Some(target)) }.as_bool() {
+        return None;
+    }
+    if is_foreground(launcher) {
+        // SAFETY: this is the previously recorded foreground window.
+        let _ = unsafe { SetForegroundWindow(target) };
+    } else if !is_foreground(target) {
+        return None;
+    }
+    Some(target)
+}
+
+/// A foreign thread's focus may be a child control. Observe without attaching.
+pub fn return_confirmed(target: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, IsChild, GUITHREADINFO};
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: thread id 0 queries the current foreground input queue.
+    unsafe {
+        GetGUIThreadInfo(0, &mut info).is_ok()
+            && info.hwndActive == target
+            && (info.hwndFocus == target || IsChild(target, info.hwndFocus).as_bool())
+    }
+}
+
+pub fn working_set() -> windows::core::Result<usize> {
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    let mut counters = PROCESS_MEMORY_COUNTERS::default();
+    // SAFETY: current-process pseudo handle, valid writable counters buffer.
+    unsafe {
+        GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            &mut counters,
+            size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        )?
+    };
+    Ok(counters.WorkingSetSize)
 }
 
 /// Position the launcher with an empty drawing region until focus is verified.

@@ -1,5 +1,9 @@
 # tauri-window spike (Phase 1b, Windows 11 24H2)
 
+This stub is needed only if A-001 remains in effect after the A-007 decision.
+Use the selected stack for [round two](../../../docs/DEVELOPMENT.md#15-phase-1-检查清单).
+A switch from the GPUI probe to Tauri requires new window and focus measurements.
+
 Throwaway experiment. Answers: can a transparent, ring-sized, topmost Tauri
 window place at the cursor, clamp to the work area, handle per-monitor DPI,
 restore focus (or fail visibly), and swallow inside / pass outside clicks?

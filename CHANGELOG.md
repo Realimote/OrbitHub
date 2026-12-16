@@ -19,6 +19,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `docs/diagrams/orbit-hub-state.html` — interactive ring/search state machine diagram.
 - `docs/diagrams/` — Archify JSON sources + generated interactive HTML for both diagrams.
 - `docs/assets/` — diagram previews used by the READMEs.
+- Orbit Hub app icon in [SVG](docs/assets/orbit-hub.svg) and [Windows ICO](docs/assets/orbit-hub.ico) formats, with 11 transparent ICO sizes from 16 to 256 px.
 - `docx/` — reserved directory for exported Word/PDF documents.
 - `spikes/` — Phase 1a Cargo workspace: platform-independent pure-logic crates
   (`core/platform-logic`, `core/data-logic`, `core/provider-logic`) with hermetic

@@ -14,12 +14,16 @@ pub mod error;
 pub mod hook;
 pub mod interop;
 pub mod state;
+mod takeover;
 pub mod tray;
 mod view;
 
+use crate::activation::Page;
+use crate::metrics::Metrics;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui::{
     point, px, size, App, AppContext, Application, AsyncApp, Bounds, WindowBackgroundAppearance,
@@ -39,8 +43,11 @@ use crate::layout::{self, RING_DIAMETER_LOGICAL};
 pub fn run() -> SpikeResult<()> {
     let outcome = Rc::new(RefCell::new(None::<SpikeError>));
     let outcome_slot = Rc::clone(&outcome);
+    let (tx, rx) = flume::unbounded();
+    let shared = Arc::new(SharedWindowState::new());
+    let tray = tray::spawn(tx.clone(), shared.clone())?;
     Application::new().run(move |cx: &mut App| {
-        if let Err(err) = start(cx) {
+        if let Err(err) = start(cx, tx, rx, shared, tray) {
             *outcome_slot.borrow_mut() = Some(err);
             cx.quit();
         }
@@ -53,41 +60,24 @@ pub fn run() -> SpikeResult<()> {
     }
 }
 
-/// Build the window, start the hook + tray threads, and spawn the controller.
-fn start(cx: &mut App) -> SpikeResult<()> {
-    let (command_tx, command_rx) = flume::unbounded::<Command>();
-    let shared = Arc::new(SharedWindowState::new());
-
+fn start(
+    cx: &mut App,
+    command_tx: flume::Sender<Command>,
+    command_rx: flume::Receiver<Command>,
+    shared: Arc<SharedWindowState>,
+    tray: flume::Sender<TrayControl>,
+) -> SpikeResult<()> {
     let (window, hwnd) = create_window(cx, command_tx.clone())?;
-
-    // The tray is the always-available fallback (AGENTS.md §3); a failure is
-    // degraded but not fatal for the spike.
-    let tray = match tray::spawn(command_tx.clone()) {
-        Ok(tray) => Some(tray),
-        Err(err) => {
-            eprintln!("gpui-window: tray unavailable: {err}");
-            None
-        }
-    };
-
-    // The keyboard hook is a degradable accelerator (bare Win / Win+S).
-    if let Err(err) = hook::spawn(Arc::clone(&shared), command_tx.clone()) {
-        eprintln!("gpui-window: keyboard hook unavailable: {err}");
-        if let Some(tray) = &tray {
-            let _ = tray.send(TrayControl::Toast {
-                title: "Win-key trigger unavailable".to_owned(),
-                body: "Use Alt+Space or the tray icon to show the launcher.".to_owned(),
-            });
-        }
-    }
-
+    let _ = tray.send(TrayControl::Ready);
     let launcher = Launcher {
         window,
         hwnd,
         shared,
         previous_foreground: None,
         tray,
-        visible: false,
+        commands: command_tx,
+        metrics: Metrics::default(),
+        page: None,
     };
 
     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -144,8 +134,8 @@ fn create_window(
     };
 
     let window = cx
-        .open_window(options, move |_window, cx| {
-            cx.new(|cx| RingView::new(cx, commands))
+        .open_window(options, move |window, cx| {
+            cx.new(|cx| RingView::new(cx, window, commands))
         })
         .map_err(|err| SpikeError::Gpui(err.to_string()))?;
 
@@ -171,8 +161,10 @@ struct Launcher {
     hwnd: HWND,
     shared: Arc<SharedWindowState>,
     previous_foreground: Option<HWND>,
-    tray: Option<flume::Sender<TrayControl>>,
-    visible: bool,
+    tray: flume::Sender<TrayControl>,
+    commands: flume::Sender<Command>,
+    metrics: Metrics,
+    page: Option<Page>,
 }
 
 impl Launcher {
@@ -180,7 +172,12 @@ impl Launcher {
     ///
     /// `Ok(false)` means focus failed. The window stays visually hidden and a
     /// toast reports the failed activation.
-    fn open(&mut self, cx: &mut AsyncApp, trigger_at_ms: u64) -> SpikeResult<bool> {
+    async fn open(
+        &mut self,
+        cx: &mut AsyncApp,
+        kind: TriggerKind,
+        started: Instant,
+    ) -> SpikeResult<bool> {
         let (cursor_x, cursor_y) = interop::cursor_position()?;
         let monitor = interop::monitor_from_point(cursor_x, cursor_y);
         let scale = interop::monitor_scale_factor(monitor)?;
@@ -188,98 +185,195 @@ impl Launcher {
         let physical = layout::physical_ring_size(RING_DIAMETER_LOGICAL, scale);
         let rect = layout::place_at_cursor(cursor_x, cursor_y, physical, &work);
 
-        self.previous_foreground = interop::foreground_window();
+        let id = self.metrics.attempts + 1;
+        let mut previous = interop::foreground_window();
+        if let Some(start) = previous.filter(|&w| interop::is_start(w)) {
+            let posted = interop::dismiss_start(start);
+            // Let the shell leave its menu and restore the underlying app.
+            // A null foreground during that hand-off is not a return target.
+            if matches!(posted, Ok(true)) {
+                for _ in 0..10 {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(8))
+                        .await;
+                    previous = interop::foreground_window();
+                    if previous.is_some() && previous != Some(start) {
+                        break;
+                    }
+                }
+            }
+            previous = interop::foreground_window();
+            eprintln!(
+                "gpui-window: id={id} start_menu=true dismiss={posted:?} changed={}",
+                previous.is_some() && previous != Some(start)
+            );
+            // Do not reactivate the dismissed menu on close.
+            self.previous_foreground = previous.filter(|&w| w != start && !interop::is_start(w));
+            if interop::fullscreen() {
+                self.previous_foreground = None;
+                eprintln!("gpui-window: id={id} suppressed=fullscreen_after_start");
+                return Ok(false);
+            }
+        } else {
+            self.previous_foreground = previous;
+        }
         if let Err(err) = interop::stage_launcher_window(self.hwnd, &rect) {
-            self.hide(false);
+            self.hide(cx, false);
             return Err(err);
         }
 
-        match interop::focus_launcher(self.hwnd) {
-            Ok(true) => {
-                let focused = self.window.update(cx, |view, window, _cx| {
-                    window.focus(view.focus_handle());
-                    window.refresh();
-                });
-                if let Err(err) = focused {
-                    self.hide(true);
-                    return Err(SpikeError::Gpui(err.to_string()));
-                }
-                if let Err(err) = interop::reveal_launcher_window(self.hwnd) {
-                    self.hide(true);
-                    return Err(err);
-                }
-                // Trust the real window rectangle rather than the requested one:
-                // DWM may adjust the invisible frame. The hook and the state must
-                // see the same rectangle the OS actually gave us.
-                let actual = interop::window_physical_rect(self.hwnd).unwrap_or_else(|err| {
-                    eprintln!("gpui-window: GetWindowRect failed: {err}");
-                    rect
-                });
-                self.shared.set_rect(&actual);
-                self.shared.set_visible(true);
-                self.visible = true;
-                // Criterion 6 groundwork: hotkey-to-visible latency in ms.
-                eprintln!(
-                    "gpui-window: hotkey-to-visible {} ms",
-                    interop::now_ms().saturating_sub(trigger_at_ms)
-                );
-                Ok(true)
-            }
-            Ok(false) => {
-                self.hide(true);
-                self.notify(
-                    "Launcher focus not acquired",
-                    "The launcher was not shown. Try again, or use the tray icon.",
-                );
-                Ok(false)
-            }
-            Err(err) => {
-                self.hide(true);
-                Err(err)
-            }
+        if !self.acquire_focus(cx, previous, id).await {
+            self.hide(cx, true);
+            self.notify(
+                "Launcher focus not acquired",
+                "The launcher was not shown. Try again, or use the tray icon.",
+            );
+            return Ok(false);
         }
+        let page = Page::for_trigger(kind);
+        let tx = self.commands.clone();
+        let focused = self.window.update(cx, |view, window, _cx| {
+            view.set_page(page, kind.label(), id);
+            window.on_next_frame(move |_, _| {
+                let _ = tx.try_send(Command::Frame {
+                    id,
+                    elapsed: started.elapsed(),
+                });
+            });
+            window.focus(view.focus_handle());
+            window.refresh();
+        });
+        if let Err(err) = focused {
+            self.hide(cx, true);
+            return Err(SpikeError::Gpui(err.to_string()));
+        }
+        if !interop::keyboard_focus(self.hwnd) {
+            self.hide(cx, true);
+            self.notify("Launcher focus lost", "Try again or use the tray icon.");
+            return Ok(false);
+        }
+        if let Err(err) = interop::reveal_launcher_window(self.hwnd) {
+            self.hide(cx, true);
+            return Err(err);
+        }
+        // Trust the real window rectangle rather than the requested one:
+        // DWM may adjust the invisible frame. The hook and the state must
+        // see the same rectangle the OS actually gave us.
+        let actual = interop::window_physical_rect(self.hwnd).unwrap_or_else(|err| {
+            eprintln!("gpui-window: GetWindowRect failed: {err}");
+            rect
+        });
+        self.shared.set_rect(&actual);
+        self.shared.set_visible(true);
+        self.page = Some(page);
+        let _ = self.tray.send(TrayControl::Shown);
+        Ok(true)
     }
 
-    /// Hide and restore focus only if the launcher still has it.
-    fn hide(&mut self, restore_focus: bool) {
-        // Hiding can change the foreground window. Check before calling Win32.
-        let restore_focus = restore_focus && interop::foreground_window() == Some(self.hwnd);
-        interop::hide_launcher_window(self.hwnd);
-        self.shared.set_visible(false);
-        self.visible = false;
-        let previous = self.previous_foreground.take();
-        if restore_focus {
-            interop::restore_foreground(previous);
+    async fn acquire_focus(&self, cx: &AsyncApp, previous: Option<HWND>, id: u64) -> bool {
+        let accepted = interop::request_focus(self.hwnd);
+        if interop::keyboard_focus(self.hwnd) {
+            return true;
         }
+        // Let the message pump run before spending the single retry.
+        let settle = Duration::from_millis(12);
+        cx.background_executor().timer(settle).await;
+        let focused = interop::keyboard_focus(self.hwnd);
+        eprintln!("gpui-window: id={id} focus_initial accepted={accepted} settled={focused}");
+        if focused {
+            return true;
+        }
+        if !interop::retry_focus(self.hwnd, previous, id) {
+            return false;
+        }
+        if interop::keyboard_focus(self.hwnd) {
+            return true;
+        }
+        cx.background_executor().timer(settle).await;
+        interop::keyboard_focus(self.hwnd)
     }
 
-    /// Close the launcher and restore the previous foreground window.
-    fn close(&mut self, restore_focus: bool, reason: &'static str) {
-        if !self.visible {
+    fn switch_page(&mut self, cx: &mut AsyncApp, page: Page, source: &'static str) {
+        let id = self.metrics.attempts;
+        if !interop::keyboard_focus(self.hwnd) {
+            self.close(cx, false, "deactivated");
             return;
         }
-        eprintln!("gpui-window: closing launcher ({reason})");
-        self.hide(restore_focus);
+        if let Err(err) = self.window.update(cx, |view, window, _| {
+            view.set_page(page, source, id);
+            window.focus(view.focus_handle());
+            window.refresh();
+        }) {
+            self.close(cx, true, "update failed");
+            self.notify("Launcher failed to update", &err.to_string());
+            return;
+        }
+        self.page = Some(page);
+        eprintln!("gpui-window: id={id} page={page:?} source={source}");
     }
 
-    /// Show a visible degradation message through the tray balloon.
-    fn notify(&self, title: &str, body: &str) {
-        if let Some(tray) = &self.tray {
-            let _ = tray.send(TrayControl::Toast {
-                title: title.to_owned(),
-                body: body.to_owned(),
-            });
+    fn hide(&mut self, cx: &AsyncApp, restore: bool) {
+        let previous = self.previous_foreground.take();
+        let aborted = self.page.is_none();
+        let target = if restore && (!aborted || interop::foreground_window() == Some(self.hwnd)) {
+            interop::return_target(self.hwnd, previous)
         } else {
-            eprintln!("gpui-window: {title}: {body}");
+            None
+        };
+        interop::hide_launcher_window(self.hwnd);
+        self.shared.set_visible(false);
+        // An aborted open is reported to Metrics after cleanup.
+        let id = self.metrics.attempts + u64::from(self.page.is_none());
+        self.page = None;
+        let _ = self.tray.send(TrayControl::Hidden);
+        let Some(target) = target else {
+            if aborted {
+                eprintln!("gpui-window: id={id} cleanup=hidden");
+            } else {
+                eprintln!("gpui-window: id={id} return=skipped requested={restore}");
+            }
+            return;
+        };
+        if aborted {
+            eprintln!("gpui-window: id={id} cleanup=restore_requested");
+            return;
         }
+        if interop::return_confirmed(target) {
+            eprintln!("gpui-window: id={id} return=immediate");
+            return;
+        }
+        // Observe asynchronous foreground changes once. Never retry the transfer
+        // here: another app or a newer launcher session may now own the focus.
+        let tx = self.commands.clone();
+        let timer = cx.background_executor().timer(Duration::from_millis(100));
+        cx.spawn(async move |_| {
+            timer.await;
+            let _ = tx.try_send(Command::CheckReturn {
+                id,
+                confirmed: interop::return_confirmed(target),
+            });
+        })
+        .detach();
+        eprintln!("gpui-window: id={id} return=pending");
     }
 
-    /// Stop the tray thread and quit GPUI.
-    fn quit(&mut self, cx: &mut AsyncApp) {
-        if let Some(tray) = &self.tray {
-            let _ = tray.send(TrayControl::Shutdown);
+    fn close(&mut self, cx: &AsyncApp, restore_focus: bool, reason: &'static str) {
+        if self.page.is_none() {
+            return;
         }
-        let _ = cx.update(|cx| cx.quit());
+        let missed = self.metrics.close();
+        eprintln!(
+            "gpui-window: id={} close={reason} frame_missing={missed}",
+            self.metrics.attempts
+        );
+        self.hide(cx, restore_focus);
+    }
+
+    fn notify(&self, title: &str, body: &str) {
+        let _ = self.tray.send(TrayControl::Toast {
+            title: title.to_owned(),
+            body: body.to_owned(),
+        });
     }
 }
 
@@ -292,28 +386,74 @@ async fn run_controller(
     let mut last_mask_notice: Option<u64> = None;
     while let Ok(command) = commands.recv_async().await {
         match command {
-            Command::Trigger { kind, at_ms } => {
-                if launcher.visible {
-                    // A second trigger toggles the launcher closed, like bare Win.
-                    let reason = match kind {
-                        TriggerKind::WinTap => "win-tap toggle",
-                        TriggerKind::WinSearch | TriggerKind::AltSpace | TriggerKind::Tray => {
-                            "trigger toggle"
-                        }
-                    };
-                    launcher.close(true, reason);
+            Command::Trigger { kind, started } => {
+                // The shell may already own the foreground while GPUI's
+                // deactivation notification is still queued behind this trigger.
+                if launcher.page.is_some() && interop::foreground_window() != Some(launcher.hwnd) {
+                    launcher.close(cx, false, "deactivated");
+                }
+                if let Some(page) = launcher.page {
+                    if let Some(next) = page.trigger(kind) {
+                        launcher.switch_page(cx, next, kind.label());
+                    } else {
+                        launcher.close(cx, true, "toggle");
+                    }
                     continue;
                 }
-                match launcher.open(cx, at_ms) {
-                    Ok(true) | Ok(false) => {}
-                    Err(err) => {
-                        eprintln!("gpui-window: could not open launcher: {err}");
-                        launcher.notify("Launcher failed to open", &err.to_string());
-                    }
+                if interop::fullscreen() {
+                    eprintln!("gpui-window: suppressed=fullscreen source={kind:?}");
+                    launcher.metrics.consecutive = 0;
+                    continue;
+                }
+                let result = launcher.open(cx, kind, started).await;
+                launcher.metrics.record(kind, matches!(result, Ok(true)));
+                eprintln!(
+                    "gpui-window: id={} source={kind:?} focused={} {}",
+                    launcher.metrics.attempts, launcher.page.is_some(), launcher.metrics.summary()
+                );
+                if let Err(err) = result {
+                    eprintln!("gpui-window: could not open launcher: {err}");
+                    launcher.notify("Launcher failed to open", &err.to_string());
                 }
             }
+            Command::Frame { id, elapsed } => {
+                if let Some(kind) = launcher.metrics.frame(id, elapsed) {
+                    eprintln!(
+                        "gpui-window: id={id} source={kind:?} first_frame_us={} {}",
+                        elapsed.as_micros(), launcher.metrics.summary()
+                    );
+                }
+            }
+            Command::CheckReturn { id, confirmed } => {
+                let status = if id != launcher.metrics.attempts {
+                    "superseded"
+                } else if confirmed {
+                    "delayed"
+                } else {
+                    launcher.metrics.unconfirmed_returns += 1;
+                    "unconfirmed"
+                };
+                eprintln!("gpui-window: id={id} return={status}");
+            }
+            Command::Deactivated => {
+                if interop::foreground_window() != Some(launcher.hwnd) {
+                    launcher.close(cx, false, "deactivated");
+                }
+            }
+            Command::Refreshed { source, lost } => {
+                if lost {
+                    launcher.metrics.consecutive = 0;
+                }
+                eprintln!("gpui-window: hooks refreshed source={source} keyboard_lost={lost}");
+            }
             Command::StartMaskFailed { kind, sent, expected } => {
-                eprintln!("gpui-window: {kind:?} passed through after SendInput accepted {sent}/{expected} events");
+                if launcher.page.is_none() {
+                    launcher.metrics.record(kind, false);
+                }
+                eprintln!(
+                    "gpui-window: source={kind:?} mask_failed={sent}/{expected} {}",
+                    launcher.metrics.summary()
+                );
                 let now = interop::now_ms();
                 if last_mask_notice.is_none_or(|last| now.saturating_sub(last) >= 60_000) {
                     last_mask_notice = Some(now);
@@ -327,12 +467,20 @@ async fn run_controller(
                 "Could not refresh the input hooks",
                 "Orbit Hub will retry in 60 seconds. Alt+Space and the tray icon are still available.",
             ),
+            Command::Escape => {
+                if let Some(next) = launcher.page.and_then(Page::back) {
+                    launcher.switch_page(cx, next, "Escape");
+                } else {
+                    launcher.close(cx, true, "escape");
+                }
+            }
             Command::Close {
                 restore_focus,
                 reason,
-            } => launcher.close(restore_focus, reason),
+            } => launcher.close(cx, restore_focus, reason),
             Command::Quit => {
-                launcher.quit(cx);
+                eprintln!("gpui-window: summary {}", launcher.metrics.summary());
+                let _ = cx.update(|cx| cx.quit());
                 break;
             }
         }

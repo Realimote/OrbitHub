@@ -13,9 +13,9 @@ Windows spikes closing (DECISIONS Q-009).
     ranking/matchTier/dedup/pinyin-initials. Lifts into `src-tauri/src/{config,search}/`.
   - `provider-logic` — Everything IPC framing, Listary types/URL, Explorer
     `search-ms:` URL, probe cache/backoff. Lifts into `src-tauri/src/search/providers/`.
-- `harness/` — minimal Windows spike skeletons (Phase 1b), each with a README
-  and a daily log template:
-  - `win-hook`, `tauri-window`, `provider-icon`.
+- `harness/` — Windows experiments, each with a README and a daily log template:
+  - [`gpui-window`](harness/gpui-window/README.md#windows-11-24h2-smoke-test-2026-12-16) — Phase 1b-0 stack evaluation (A-007). The [24H2 hotkey run](harness/gpui-window/README.md#windows-11-24h2-hotkey-run-2026-12-16) reached 105/124. Retest focus with Start open.
+  - `win-hook`, `tauri-window`, `provider-icon` — Phase 1b.
 - `logs/` — one log page per spike day (Q-009). See `logs/README.md`.
 
 ## Run on Linux (now)
@@ -33,9 +33,15 @@ effects). Harness binaries print a notice on non-Windows platforms.
 
 ## Run on Windows 11 24H2 (Phase 1b)
 
-Fill in and run the three harnesses within their 3/3/2-day timeboxes. Record a
-log page per day and an explicit pass/fail decision per criterion. After 1b
-closes, lift `core/*` pure logic into `src-tauri/` and discard the harnesses.
+Follow the [two-round checklist](../docs/DEVELOPMENT.md#15-phase-1-检查清单).
+First, test GPUI and the Win hook together using the existing launcher.
+After the maintainer decides A-007, test the selected window stack, provider
+states and icons together. Use the [build instructions](../docs/DEVELOPMENT.md#8-验证命令)
+to prepare the current probes on Linux. The [provider console](harness/provider-icon/README.md) can test local services independently. The standalone `win-hook` and
+`tauri-window` binaries are stubs.
+
+Keep the 3/3/2-day timeboxes and separate decisions. Reference shared
+measurements in the [daily logs](logs/README.md).
 
 ## Rules
 

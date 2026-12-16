@@ -9,9 +9,13 @@
 
 use std::cell::RefCell;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
+use std::time::Instant;
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_APP, WM_QUIT};
 
 use platform_logic::hook_classifier::{
     HookAction, HookClassifier, Key, KeyEvent, KeyTransition, Modifier,
@@ -39,6 +43,7 @@ use super::state::SharedWindowState;
 /// The callbacks execute on the thread that installed the hook, so a
 /// `thread_local!` (not a mutex) gives lock-free access with no contention.
 struct HookContext {
+    stopped: Arc<AtomicBool>,
     classifier: HookClassifier,
     state: Arc<SharedWindowState>,
     commands: flume::Sender<Command>,
@@ -50,7 +55,12 @@ thread_local! {
 
 /// Run `f` with the hook context; `None` if the hooks are not installed.
 fn with_context<T>(f: impl FnOnce(&mut HookContext) -> T) -> Option<T> {
-    CONTEXT.with(|cell| cell.borrow_mut().as_mut().map(f))
+    CONTEXT.with(|cell| {
+        cell.borrow_mut()
+            .as_mut()
+            .filter(|ctx| !ctx.stopped.load(Ordering::Acquire))
+            .map(f)
+    })
 }
 
 struct Hooks {
@@ -60,41 +70,103 @@ struct Hooks {
     timer: usize,
 }
 
+const REFRESH: u32 = WM_APP + 2;
+
+#[repr(usize)]
+#[derive(Clone, Copy)]
+pub enum Refresh {
+    Show,
+    Unlock,
+    Resume,
+    Display,
+}
+
+/// Owned by the tray thread. A pause stops the message loop and removes both
+/// hooks. System notifications can only refresh an already running worker.
+pub struct Worker {
+    id: u32,
+    thread: thread::JoinHandle<()>,
+    stopped: Arc<AtomicBool>,
+}
+
+impl Worker {
+    pub fn refresh(&self, reason: Refresh) {
+        if self.thread.is_finished() {
+            return;
+        }
+        // SAFETY: this worker created its message queue before reporting ready.
+        if let Err(err) =
+            unsafe { PostThreadMessageW(self.id, REFRESH, WPARAM(reason as usize), LPARAM(0)) }
+        {
+            eprintln!("gpui-window: refresh request failed: {err}");
+        }
+    }
+
+    pub fn stop(self) {
+        self.stopped.store(true, Ordering::Release);
+        // SAFETY: post only to our own worker. Never join from a hook callback.
+        if !self.thread.is_finished()
+            && unsafe { PostThreadMessageW(self.id, WM_QUIT, WPARAM(0), LPARAM(0)) }.is_err()
+        {
+            // Fail open even if the thread queue is full. Its next message
+            // will tear down the hooks without delaying the clean-exit marker.
+            eprintln!("gpui-window: hook worker disabled, quit post failed");
+            return;
+        }
+        let _ = self.thread.join();
+    }
+}
+
 /// Install the keyboard + mouse hooks on a dedicated thread and pump messages.
 ///
 /// Returns once both hooks are installed; an `Err` means the hotkey path is
 /// degraded and the caller must surface that (tray "Show launcher" still works).
-pub fn spawn(state: Arc<SharedWindowState>, commands: flume::Sender<Command>) -> SpikeResult<()> {
-    let (ready_tx, ready_rx) = mpsc::channel::<SpikeResult<()>>();
-    thread::Builder::new()
+pub fn spawn(
+    state: Arc<SharedWindowState>,
+    commands: flume::Sender<Command>,
+) -> SpikeResult<Worker> {
+    let (ready_tx, ready_rx) = mpsc::channel::<SpikeResult<u32>>();
+    let stopped = Arc::new(AtomicBool::new(false));
+    let worker_stop = stopped.clone();
+    let thread = thread::Builder::new()
         .name("gpui-window-hook".to_owned())
-        .spawn(move || match install(&state, &commands) {
-            Ok(hooks) => {
-                let _ = ready_tx.send(Ok(()));
-                pump(hooks);
-            }
-            Err(err) => {
-                let _ = ready_tx.send(Err(err));
-            }
-        })
+        .spawn(
+            move || match install(&state, &commands, worker_stop.clone()) {
+                Ok(hooks) => {
+                    // SAFETY: querying the id of the calling thread.
+                    let _ = ready_tx.send(Ok(unsafe { GetCurrentThreadId() }));
+                    pump(hooks, &worker_stop);
+                }
+                Err(err) => {
+                    let _ = ready_tx.send(Err(err));
+                }
+            },
+        )
         .map_err(|source| SpikeError::Thread {
             name: "gpui-window-hook",
             source,
         })?;
 
-    ready_rx.recv().map_err(|_| SpikeError::Thread {
+    let id = ready_rx.recv().map_err(|_| SpikeError::Thread {
         name: "gpui-window-hook",
         source: io::Error::other("hook thread exited before reporting installation"),
-    })?
+    })??;
+    Ok(Worker {
+        id,
+        thread,
+        stopped,
+    })
 }
 
 /// Create the classifier and install both low-level hooks.
 fn install(
     state: &Arc<SharedWindowState>,
     commands: &flume::Sender<Command>,
+    stopped: Arc<AtomicBool>,
 ) -> SpikeResult<Hooks> {
     CONTEXT.with(|cell| {
         *cell.borrow_mut() = Some(HookContext {
+            stopped,
             classifier: HookClassifier::default(),
             state: Arc::clone(state),
             commands: commands.clone(),
@@ -149,17 +221,18 @@ fn install(
 
 /// Message loop for the hook thread. Never returns on its own in normal
 /// operation (the process exits first).
-fn pump(mut hooks: Hooks) {
+fn pump(mut hooks: Hooks, stopped: &AtomicBool) {
     let mut message = MSG::default();
     let mut refresh_failed = false;
     loop {
         // SAFETY: `message` is a valid out-parameter; None = this thread's queue.
         let result = unsafe { GetMessageW(&mut message, None, 0, 0) };
-        if result.0 <= 0 {
+        if result.0 <= 0 || stopped.load(Ordering::Acquire) {
             // 0 = WM_QUIT, -1 = error; either way stop pumping.
             break;
         }
-        if message.message == WM_TIMER && message.wParam.0 == hooks.timer {
+        let timer = message.message == WM_TIMER && message.wParam.0 == hooks.timer;
+        if timer || message.message == REFRESH {
             let keyboard = replace_hook(
                 &mut hooks.keyboard,
                 hooks.module,
@@ -177,12 +250,30 @@ fn pump(mut hooks: Hooks) {
             }
             let failed = keyboard.is_err() || mouse.is_err();
             if failed {
-                eprintln!("gpui-window: hook refresh failed (keyboard: {:?}, mouse: {:?}); retrying in 60s", keyboard.err(), mouse.err());
+                eprintln!("gpui-window: hook refresh failed (keyboard: {:?}, mouse: {:?}); retrying in 60s", keyboard.as_ref().err(), mouse.as_ref().err());
                 if !refresh_failed {
                     with_context(|context| {
                         let _ = context.commands.try_send(Command::HookRefreshFailed);
                     });
                 }
+            } else {
+                let source = if timer {
+                    "timer"
+                } else {
+                    match message.wParam.0 {
+                        n if n == Refresh::Show as usize => "show",
+                        n if n == Refresh::Unlock as usize => "unlock",
+                        n if n == Refresh::Resume as usize => "resume",
+                        n if n == Refresh::Display as usize => "display",
+                        _ => "unknown",
+                    }
+                };
+                with_context(|ctx| {
+                    let _ = ctx.commands.try_send(Command::Refreshed {
+                        source,
+                        lost: matches!(keyboard, Ok(true)),
+                    });
+                });
             }
             refresh_failed = failed;
             continue;
@@ -270,6 +361,7 @@ fn map_key(vk: u16) -> Key {
 ///
 /// Returns `true` when the OS event must be swallowed.
 fn handle_key(vk: u16, transition: KeyTransition) -> bool {
+    let started = Instant::now();
     let at_ms = interop::now_ms();
     let Some(action) = with_context(|context| {
         context.classifier.feed(KeyEvent {
@@ -294,7 +386,7 @@ fn handle_key(vk: u16, transition: KeyTransition) -> bool {
         Ok(()) => {
             let queued = context
                 .commands
-                .try_send(Command::Trigger { kind, at_ms })
+                .try_send(Command::Trigger { kind, started })
                 .is_ok();
             if !queued && action == HookAction::OpenSearch {
                 context.classifier.reject_search();

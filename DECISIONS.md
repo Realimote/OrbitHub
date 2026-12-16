@@ -110,6 +110,10 @@ v1 两套**内置布局**（Ring / List）+ **token 主题**（CSS 变量）。�
 
 > **2026-11-22 构建探针（判据 1 证据）**：在本 Linux 开发机用 cargo-xwin 把 `gpui` 0.2.2（`default-features = false, features = ["windows-manifest"]`）交叉编译并链接成 Windows `PE32+ x86-64` exe（最小探针；工具链在 gitignored `.xwin/`，Windows SDK + gpui 依赖树已缓存）。**判据 1“能交叉编译出 exe”已获证**；判据 2–6（环窗口语义/点击/焦点/触发托盘/性能）仍须 Win11 24H2 真机验证，由 `spikes/harness/gpui-window/` 承载。本探针不宣布 spike 通过，A-001 仍锁定。
 
+> **2026-12-16 · Windows 11 24H2 [手测记录](spikes/harness/gpui-window/README.md#windows-11-24h2-smoke-test-2026-12-16)**：维护者运行 `gpui-window.exe` 未察觉异常，判据 1 通过。日志记录 26 次显示、26 次关闭，其中 4 次关闭后未能确认焦点归还。判据 2–6 仍需补验，优先复测焦点归还与连续 100 次热键获取焦点。**继续验证，A-007 保持 pending-spike**。A-001 和 Q-005 不变。
+
+> **2026-12-16 · 同日[热键复测](spikes/harness/gpui-window/README.md#windows-11-24h2-hotkey-run-2026-12-16)**：24H2 构建 `842ae763530d` 观察到热键焦点获取 105/124，最长连续 55 次，判据 4 未达标。关闭后 105 次确认归还，另 3 次因点外或失焦跳过。维护者回忆失败与开始菜单已展开有关，原日志不能确认原因。最近 100 个有效热键首帧回调 p50/p95 为 14.623/19.749 ms，未采得空闲 RSS。修订探针后定向复测，A-007 仍待维护者裁定。
+
 ---
 
 ## 3. 触发与安全

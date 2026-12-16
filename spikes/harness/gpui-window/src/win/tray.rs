@@ -6,16 +6,25 @@
 //!
 //! **Implemented, pending real-Windows verification** (A-004).
 
+use super::{hook::Refresh, takeover::Takeover, SharedWindowState};
 use std::cell::{Cell, RefCell};
 use std::io;
 use std::mem::size_of;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::thread;
+use std::time::Instant;
+use windows::Win32::System::RemoteDesktop::{
+    WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    PBT_APMRESUMEAUTOMATIC, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_POWERBROADCAST, WM_QUERYENDSESSION,
+    WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK,
+};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::SystemInformation::GetTickCount64;
+
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, MOD_ALT, MOD_NOREPEAT, VK_SPACE,
 };
@@ -39,9 +48,13 @@ use super::interop;
 /// Control messages for the tray thread, sent from the GPUI thread.
 pub enum TrayControl {
     /// Show a balloon notification (used for visible focus failures, A-005).
-    Toast { title: String, body: String },
-    /// Remove the icon and stop the tray thread.
-    Shutdown,
+    Toast {
+        title: String,
+        body: String,
+    },
+    Ready,
+    Shown,
+    Hidden,
 }
 
 /// Thread-local tray state (the window procedure runs on the tray thread).
@@ -50,20 +63,25 @@ struct TrayContext {
     control: flume::Receiver<TrayControl>,
     taskbar_created: u32,
     icon_retry_at: Cell<Option<u64>>,
+    idle: RefCell<crate::metrics::IdleSamples>,
 }
 
 thread_local! {
+    static TAKEOVER: RefCell<Option<Takeover>> = const { RefCell::new(None) };
     static CONTEXT: RefCell<Option<TrayContext>> = const { RefCell::new(None) };
 }
 
 /// Start the tray thread. It can register Alt+Space and retry the icon
 /// independently when Explorer is temporarily unavailable.
-pub fn spawn(commands: flume::Sender<Command>) -> SpikeResult<flume::Sender<TrayControl>> {
+pub fn spawn(
+    commands: flume::Sender<Command>,
+    shared: Arc<SharedWindowState>,
+) -> SpikeResult<flume::Sender<TrayControl>> {
     let (control_tx, control_rx) = flume::unbounded::<TrayControl>();
     let (ready_tx, ready_rx) = mpsc::channel::<SpikeResult<()>>();
     thread::Builder::new()
         .name("gpui-window-tray".to_owned())
-        .spawn(move || run(commands, control_rx, ready_tx))
+        .spawn(move || run(commands, control_rx, ready_tx, shared))
         .map_err(|source| SpikeError::Thread {
             name: "gpui-window-tray",
             source,
@@ -81,6 +99,7 @@ fn run(
     commands: flume::Sender<Command>,
     control: flume::Receiver<TrayControl>,
     ready: mpsc::Sender<SpikeResult<()>>,
+    shared: Arc<SharedWindowState>,
 ) {
     let hwnd = match init(&commands, &control) {
         Ok(hwnd) => hwnd,
@@ -89,8 +108,21 @@ fn run(
             return;
         }
     };
+    match Takeover::start(shared, commands.clone()) {
+        Ok(state) => TAKEOVER.with(|slot| slot.replace(Some(state))),
+        Err(err) => {
+            eprintln!("gpui-window: session unavailable, takeover disabled: {err}");
+            None
+        }
+    };
+    // SAFETY: this top-level HWND remains valid until pump cleanup.
+    if let Err(err) = unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) } {
+        eprintln!("gpui-window: unlock notifications unavailable: {err}");
+    }
     let _ = ready.send(Ok(()));
     pump(hwnd);
+    finish();
+    let _ = commands.send(Command::Quit);
 }
 
 /// Create the hidden top-level tray window and register its input and broadcasts.
@@ -111,6 +143,7 @@ fn init(
             control: control.clone(),
             taskbar_created,
             icon_retry_at: Cell::new(None),
+            idle: RefCell::default(),
         });
     });
 
@@ -223,6 +256,7 @@ fn pump(hwnd: HWND) {
 
     // SAFETY: removing our own icon and destroying our own window.
     unsafe {
+        let _ = WTSUnRegisterSessionNotification(hwnd);
         let data = notify_icon_data(hwnd);
         let _ = Shell_NotifyIconW(NIM_DELETE, &data);
         let _ = DestroyWindow(hwnd);
@@ -301,11 +335,19 @@ unsafe fn show_menu(hwnd: HWND) {
         return;
     };
     let show = "Show launcher\0".encode_utf16().collect::<Vec<u16>>();
+    let toggle = TAKEOVER.with(|slot| {
+        if slot.borrow().as_ref().is_some_and(Takeover::active) {
+            w!("Pause Win takeover")
+        } else {
+            w!("Enable Win takeover")
+        }
+    });
     let quit = "Quit\0".encode_utf16().collect::<Vec<u16>>();
     // SAFETY: menu items are appended with NUL-terminated strings that outlive
     // the calls.
     let appended = unsafe {
         AppendMenuW(menu, MF_STRING, MENU_SHOW, PCWSTR(show.as_ptr()))
+            .and_then(|()| AppendMenuW(menu, MF_STRING, MENU_TOGGLE, toggle))
             .and_then(|()| AppendMenuW(menu, MF_STRING, MENU_QUIT, PCWSTR(quit.as_ptr())))
     };
     if appended.is_err() {
@@ -322,6 +364,7 @@ unsafe fn show_menu(hwnd: HWND) {
     // Foregrounding before TrackPopupMenu lets the menu dismiss on outside click;
     // the posted WM_NULL afterwards is the documented companion workaround.
     // SAFETY: our own window.
+    let previous = interop::foreground_window();
     let _ = unsafe { SetForegroundWindow(hwnd) };
     // SAFETY: `menu` is a live popup menu and `hwnd` is our tray window.
     let picked = unsafe {
@@ -340,20 +383,54 @@ unsafe fn show_menu(hwnd: HWND) {
     // SAFETY: WM_NULL with null params is the documented menu-dismissal nudge.
     let _ = unsafe { PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0)) };
 
+    // Avoid recording our invisible menu owner as the launcher's return target.
+    if interop::foreground_window() == Some(hwnd) {
+        interop::return_target(hwnd, previous);
+    }
     let picked = usize::try_from(picked.0).unwrap_or(0);
     match picked {
         MENU_SHOW => send_trigger(TriggerKind::Tray),
-        MENU_QUIT => send_command(Command::Quit),
+        MENU_TOGGLE => apply_takeover(hwnd, true),
+        MENU_QUIT => request_quit(),
         _ => {}
     }
 }
 
 /// Send a launch trigger to the GPUI thread (unbounded channel, never blocks).
 fn send_trigger(kind: TriggerKind) {
-    // SAFETY: GetTickCount64 has no preconditions; it is the monotonic clock shared
-    // with the hook thread.
-    let at_ms = unsafe { GetTickCount64() };
-    send_command(Command::Trigger { kind, at_ms });
+    send_command(Command::Trigger {
+        kind,
+        started: Instant::now(),
+    });
+}
+
+fn apply_takeover(hwnd: HWND, toggle: bool) {
+    let notice = TAKEOVER.with(|slot| match slot.borrow_mut().as_mut() {
+        Some(state) => state.apply(toggle),
+        None => Some("Cannot acquire session lock. Check other instances and local storage. Use Alt+Space or the tray."),
+    });
+    if let Some(body) = notice {
+        show_toast(hwnd, "OrbitHub spike", body, true);
+    }
+}
+
+fn refresh(reason: Refresh) {
+    TAKEOVER.with(|slot| {
+        if let Some(state) = slot.borrow().as_ref() {
+            state.refresh(reason);
+        }
+    });
+}
+
+fn finish() {
+    if let Some(state) = TAKEOVER.with(|slot| slot.take()) {
+        state.finish();
+    }
+}
+
+fn request_quit() {
+    // SAFETY: end this tray thread's own message pump.
+    unsafe { PostQuitMessage(0) };
 }
 
 /// Send a command to the GPUI thread if the tray context is available.
@@ -385,6 +462,26 @@ unsafe extern "system" fn tray_window_proc(
         return LRESULT(0);
     }
     match message {
+        WM_QUERYENDSESSION => LRESULT(1),
+        WM_ENDSESSION => {
+            // A cancelled logoff leaves the live session and its lock intact.
+            if wparam.0 != 0 {
+                finish();
+            }
+            LRESULT(0)
+        }
+        WM_DISPLAYCHANGE => {
+            refresh(Refresh::Display);
+            LRESULT(0)
+        }
+        WM_WTSSESSION_CHANGE if wparam.0 == WTS_SESSION_UNLOCK as usize => {
+            refresh(Refresh::Unlock);
+            LRESULT(0)
+        }
+        WM_POWERBROADCAST if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize => {
+            refresh(Refresh::Resume);
+            LRESULT(1)
+        }
         TRAY_CALLBACK_MESSAGE => {
             let event = u32::try_from(lparam.0).unwrap_or(0) & 0xFFFF;
             if event == WM_LBUTTONUP || event == WM_RBUTTONUP {
@@ -404,7 +501,7 @@ unsafe extern "system" fn tray_window_proc(
             let id = wparam.0 & 0xFFFF;
             match id {
                 MENU_SHOW => send_trigger(TriggerKind::Tray),
-                MENU_QUIT => send_command(Command::Quit),
+                MENU_QUIT => request_quit(),
                 _ => {}
             }
             LRESULT(0)
@@ -438,7 +535,6 @@ unsafe extern "system" fn tray_window_proc(
 
 /// Apply pending `TrayControl` messages. Runs on the tray thread.
 fn drain_control(hwnd: HWND) {
-    let mut shutdown = false;
     CONTEXT.with(|cell| {
         if let Some(context) = cell.borrow().as_ref() {
             while let Ok(control) = context.control.try_recv() {
@@ -446,16 +542,35 @@ fn drain_control(hwnd: HWND) {
                     TrayControl::Toast { title, body } => {
                         show_toast(hwnd, &title, &body, false);
                     }
-                    TrayControl::Shutdown => shutdown = true,
+                    TrayControl::Ready => {
+                        apply_takeover(hwnd, false);
+                        context.idle.borrow_mut().hidden(interop::now_ms());
+                    }
+                    TrayControl::Shown => {
+                        context.idle.borrow_mut().shown();
+                        refresh(Refresh::Show);
+                    }
+                    TrayControl::Hidden => context.idle.borrow_mut().hidden(interop::now_ms()),
+                }
+            }
+            let now = interop::now_ms();
+            let mut idle = context.idle.borrow_mut();
+            if idle.due(now) {
+                match interop::working_set() {
+                    Ok(bytes) => {
+                        eprintln!("gpui-window: idle_rss_bytes={bytes}");
+                        if let Some(median) = idle.sample(now, bytes) {
+                            eprintln!("gpui-window: idle_rss_median_bytes={median}");
+                        }
+                    }
+                    Err(err) => {
+                        idle.shown();
+                        eprintln!("gpui-window: RSS unavailable: {err}");
+                    }
                 }
             }
         }
     });
-    if shutdown {
-        // SAFETY: asking this thread's message loop to stop; `pump` removes the
-        // icon and destroys the window after the loop.
-        unsafe { PostQuitMessage(0) };
-    }
 }
 
 /// Id of our tray icon inside the tray window.
@@ -473,3 +588,4 @@ const ICON_RETRY_MS: u64 = 1_000;
 /// Menu item ids.
 const MENU_SHOW: usize = 1;
 const MENU_QUIT: usize = 2;
+const MENU_TOGGLE: usize = 3;

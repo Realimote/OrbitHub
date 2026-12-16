@@ -12,6 +12,7 @@ use gpui::{
 };
 
 use super::command::Command;
+use crate::activation::Page;
 use crate::layout::{
     self, CAPSULE_DIAMETER_LOGICAL, CAPSULE_LABELS, RING_DIAMETER_LOGICAL, RING_RADIUS_RATIO,
 };
@@ -20,15 +21,33 @@ use crate::layout::{
 pub struct RingView {
     focus_handle: FocusHandle,
     commands: Sender<Command>,
+    status: String,
+    hint: &'static str,
 }
 
 impl RingView {
     /// Build the view; `commands` is the channel back to the launcher controller.
-    pub fn new(cx: &mut Context<Self>, commands: Sender<Command>) -> Self {
+    pub fn new(cx: &mut Context<Self>, window: &mut Window, commands: Sender<Command>) -> Self {
+        cx.observe_window_activation(window, |view, window, _| {
+            if !window.is_window_active() {
+                let _ = view.commands.try_send(Command::Deactivated);
+            }
+        })
+        .detach();
         Self {
             focus_handle: cx.focus_handle(),
             commands,
+            status: String::new(),
+            hint: "",
         }
+    }
+
+    pub fn set_page(&mut self, page: Page, source: &str, id: u64) {
+        self.status = format!("{page:?}  ·  {source}  #{id}");
+        self.hint = match page {
+            Page::Ring => "Esc / click to close",
+            Page::Search => "Esc / Win to return to Ring",
+        };
     }
 
     /// Focus handle the window must focus so keyboard events reach the view.
@@ -59,10 +78,7 @@ impl Render for RingView {
             })
             .on_key_down(move |event: &KeyDownEvent, _window, _cx| {
                 if event.keystroke.key == "escape" {
-                    let _ = escape.send(Command::Close {
-                        restore_focus: true,
-                        reason: "escape",
-                    });
+                    let _ = escape.try_send(Command::Escape);
                 }
             });
 
@@ -112,8 +128,8 @@ impl Render for RingView {
                 .justify_center()
                 .text_sm()
                 .text_color(rgb(0x008B_98A6))
-                .child("A-007 spike")
-                .child("Esc / click to close"),
+                .child(self.status.clone())
+                .child(self.hint),
         )
     }
 }

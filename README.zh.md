@@ -1,10 +1,12 @@
+<img src="docs/assets/orbit-hub.svg" width="96" height="96" alt="Orbit Hub 应用图标">
+
 # Orbit Hub · 环聚
 
 **Windows 11 上的星环启动器：按下 Win，转到你要的东西。**
 
 [决策清单](DECISIONS.md) · [运行时架构](docs/ARCHITECTURE.md) · [交互设计](docs/UX.md) · [路线图](docs/ROADMAP.md) · [English README](README.md)
 
-> **当前状态：设计完成（2026-10-26 审查结案），应用代码尚未开始。** 仓库里目前只有产品/架构文档、决策清单和两张交互图。还不能运行。
+> **当前处于 Phase 1b-0。** GPUI 窗口原型已在 Windows 11 24H2 运行，热键获取焦点 105/124，待复测开始菜单场景。Orbit Hub 应用脚手架尚未开始。
 
 **AI 编码代理：** 先读 [`AGENTS.md`](AGENTS.md)，再读 [`DECISIONS.md`](DECISIONS.md)。
 
@@ -20,6 +22,8 @@
 - 中英双语、便携模式、按项 UAC、纯本地日志。
 
 ## 预览
+
+**应用图标** · [SVG 源文件](docs/assets/orbit-hub.svg) · [Windows ICO，含 11 种尺寸](docs/assets/orbit-hub.ico)
 
 ### Windows 运行时架构
 
@@ -110,8 +114,8 @@ Android、插件系统、AI/网页搜索、剪贴板历史、窗口切换、云�
 
 - **Phase 0 — 设计/文档：** 完成（2026-10-26 审查结案，32 条）。
 - **Phase 1a — Linux spike 准备：** 完成。在 `spikes/` Cargo 工作区做平台无关纯逻辑 + 217 个 hermetic 单测（钩子分类、session-lock、CommandLineBuilder、配置 schema、排序、provider 报文）；Windows harness 骨架 + log 模板就位。不是应用脚手架。
-- **Phase 1b-0 — 栈决策 spike（GPUI 候选，A-007）：** 进行中。Rust + GPUI（单一 Rust 二进制、无 WebView2）是替代 Tauri 前端的候选；A-001 仍锁定 Tauri，须真机 spike 通过才改。构建可行性已证：`gpui` 0.2.2 经 `cargo-xwin` 从 Linux 交叉编译出 Windows exe。代码在 `spikes/harness/gpui-window/`。
-- **Phase 1b — Windows spike：** Win 钩子 + 安全模式；透明窗 + 光标定位（A-001 用 Tauri，若 A-007 通过则 GPUI）；provider + 图标提取（3/3/2 天，Win11 24H2 真机）。
+- **Phase 1b-0 — GPUI 技术栈评估（A-007）。** 维护者在 [2026-12-16 手测](spikes/harness/gpui-window/README.md#windows-11-24h2-smoke-test-2026-12-16)中未察觉异常，日志在 26 次关闭中记录到 4 次焦点归还警告。A-001 仍锁定 Tauri，待验证完成后由维护者裁定是否切换。
+- **Phase 1b — Windows 验证。** [第一轮热键测试](spikes/harness/gpui-window/README.md#windows-11-24h2-hotkey-run-2026-12-16)最长连续成功 55 次。先复测开始菜单与连续 100 次唤起，再按[阶段清单](docs/DEVELOPMENT.md#15-phase-1-检查清单)验证选定栈和文件服务。
 - **Phase 2 — 脚手架：** Tauri/React 应用、CI、配置、i18n、托盘（1b 结案后；把 `spikes/core/*` 提升进 `src-tauri/`）。
 - **Phase 3 — v0.1：** 星环、搜索、provider、设置、终端（List 在 v0.2）。
 - **Phase 4 — 加固：** 性能、可访问性、安装包、便携版。

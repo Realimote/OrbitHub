@@ -115,6 +115,9 @@ pub enum EverythingError {
         items_len: usize,
         len: usize,
     },
+    /// The reply points into its own fixed header or item table.
+    #[error("string offset {offset} overlaps the reply metadata")]
+    MetadataOffset { offset: usize },
     /// A string offset points outside the payload.
     #[error("string offset {offset} is out of bounds for a {len}-byte reply")]
     StringOutOfBounds { offset: usize, len: usize },
@@ -220,9 +223,12 @@ pub fn encode_query(
     CopyData::new(COPYDATA_QUERY_W, data)
 }
 
-fn read_utf16_string(data: &[u8], offset: usize) -> Result<String, EverythingError> {
+fn read_utf16_string(data: &[u8], offset: usize, pool: usize) -> Result<String, EverythingError> {
     if !offset.is_multiple_of(2) {
         return Err(EverythingError::UnalignedStringOffset { offset });
+    }
+    if offset < pool {
+        return Err(EverythingError::MetadataOffset { offset });
     }
     if offset >= data.len() {
         return Err(EverythingError::StringOutOfBounds {
@@ -303,6 +309,7 @@ pub fn decode_reply(reply: &CopyData) -> Result<SearchResults, EverythingError> 
         });
     }
 
+    let pool = LIST_HEADER_LEN + items_len as usize;
     let mut items = Vec::with_capacity(num_items as usize);
     for index in 0..num_items as usize {
         let base = LIST_HEADER_LEN + index * ITEM_LEN;
@@ -310,8 +317,8 @@ pub fn decode_reply(reply: &CopyData) -> Result<SearchResults, EverythingError> 
         let name_offset = header(base + 4)?;
         let path_offset = header(base + 8)?;
 
-        let name = read_utf16_string(data, name_offset as usize)?;
-        let path = read_utf16_string(data, path_offset as usize)?;
+        let name = read_utf16_string(data, name_offset as usize, pool)?;
+        let path = read_utf16_string(data, path_offset as usize, pool)?;
         items.push(SearchItem {
             name,
             path,
@@ -330,12 +337,12 @@ pub fn decode_reply(reply: &CopyData) -> Result<SearchResults, EverythingError> 
 /// Platform boundary for sending a `WM_COPYDATA` message to Everything.
 ///
 /// The Phase 1b Windows shim implements this with `FindWindowW` +
-/// `SendMessageW`; tests use a mock. Sending never starts Everything: if the
+/// `SendMessageTimeoutW`; tests use a mock. Sending never starts Everything: if the
 /// hidden window is absent the transport returns an error and the caller
 /// degrades to the next provider.
 pub trait CopyDataTransport {
     /// Send `payload` to the window with `window_class` and wait for the reply
-    /// payload (Everything replies synchronously from `SendMessage`).
+    /// payload (a separate WM_COPYDATA message after acceptance).
     fn send(&mut self, window_class: &str, payload: &CopyData)
         -> Result<CopyData, EverythingError>;
 }
@@ -549,6 +556,19 @@ mod tests {
             error,
             EverythingError::TruncatedItems { num_items: 3, .. }
         ));
+    }
+
+    #[test]
+    fn decode_rejects_string_offset_in_metadata() {
+        for offset in [0u32, LIST_HEADER_LEN as u32] {
+            let mut payload = build_reply((0, 1, 1), &[("a", "", false)]);
+            payload[LIST_HEADER_LEN + 4..LIST_HEADER_LEN + 8]
+                .copy_from_slice(&offset.to_le_bytes());
+            assert!(matches!(
+                decode_reply(&reply_with(payload)),
+                Err(EverythingError::MetadataOffset { .. })
+            ));
+        }
     }
 
     #[test]

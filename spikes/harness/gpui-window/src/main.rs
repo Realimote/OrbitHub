@@ -11,7 +11,10 @@
 // The pure geometry (and its tests) is only wired to the Windows path here.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+mod activation;
 mod layout;
+mod metrics;
+mod session;
 
 #[cfg(windows)]
 mod win;

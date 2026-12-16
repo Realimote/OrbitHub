@@ -1,10 +1,12 @@
+<img src="docs/assets/orbit-hub.svg" width="96" height="96" alt="Orbit Hub icon">
+
 # Orbit Hub (环聚)
 
 **A radial launcher for Windows 11 — press Win, orbit to what you need.**
 
 [Design decisions](DECISIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [UX](docs/UX.md) · [Roadmap](docs/ROADMAP.md) · [中文 README](README.zh.md)
 
-> **Status: design complete (2026-10-26 review closed), implementation not started.** This repository currently contains the product/architecture documents, the decision log, and two interactive diagrams. There is no runnable app yet.
+> **Phase 1b-0 is in progress.** The GPUI window prototype ran on Windows 11 24H2. The probe acquired focus on 105 of 124 hotkey attempts. Retest with Start open. The Orbit Hub app scaffold is still pending.
 
 **AI coding agents:** start with [`AGENTS.md`](AGENTS.md), then [`DECISIONS.md`](DECISIONS.md).
 
@@ -20,6 +22,8 @@ Most Windows launchers are list-first: type, fuzzy-match, Enter. Orbit Hub keeps
 - Bilingual (简体中文 / English), portable mode, per-item UAC, local-only logs.
 
 ## Preview
+
+**App icon** · [SVG source](docs/assets/orbit-hub.svg) · [Windows ICO, 11 sizes](docs/assets/orbit-hub.ico)
 
 ### Windows runtime architecture
 
@@ -110,8 +114,8 @@ The frontend never calls Win32 directly. All Windows work lives behind typed Tau
 
 - **Phase 0 — design/docs:** complete (2026-10-26 review closed, 32 issues).
 - **Phase 1a — Linux spike prep:** complete. Platform-independent pure logic + 217 hermetic unit tests in the `spikes/` Cargo workspace (hook classifier, session-lock, CommandLineBuilder, config schema, ranking, provider framing); Windows harness skeletons + log templates ready. Not the app scaffold.
-- **Phase 1b-0 — stack-decision spike (GPUI candidate, A-007):** in progress. Rust + GPUI (single Rust binary, no WebView2) is a candidate to replace the Tauri frontend; A-001 stays locked to Tauri until the spike passes on real Windows. Build feasibility confirmed: `gpui` 0.2.2 cross-compiles from Linux to a Windows exe via `cargo-xwin`. Harness: `spikes/harness/gpui-window/`.
-- **Phase 1b — Windows spikes:** Win hook + safe mode; transparent window + cursor positioning (Tauri per A-001, GPUI if A-007 passes); provider + icon extraction (3/3/2 days, Windows 11 24H2 real hardware).
+- **Phase 1b-0 — GPUI evaluation (A-007).** The maintainer reported no visible problems in the [2026-12-16 smoke test](spikes/harness/gpui-window/README.md#windows-11-24h2-smoke-test-2026-12-16). The log recorded four focus return warnings across 26 closes. Tauri remains the selected stack under A-001 pending full verification and the maintainer’s decision.
+- **Phase 1b — Windows verification.** The [hotkey run](spikes/harness/gpui-window/README.md#windows-11-24h2-hotkey-run-2026-12-16) peaked at 55 consecutive successes. Retest Start and 100 consecutive activations before [validating the chosen stack and providers](docs/DEVELOPMENT.md#15-phase-1-检查清单).
 - **Phase 2 — scaffold:** Tauri/React app, CI, config, i18n, tray (after 1b closes; lift `spikes/core/*` into `src-tauri/`).
 - **Phase 3 — v0.1:** ring, search, providers, settings, terminal (List in v0.2).
 - **Phase 4 — hardening:** performance, accessibility, installer, portable build.

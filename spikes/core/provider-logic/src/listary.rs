@@ -132,7 +132,7 @@ pub struct SearchItem {
     #[serde(default)]
     pub name: String,
     /// Full path reported by Listary (`path` or `fullPath`).
-    #[serde(default, alias = "fullPath", alias = "full_path")]
+    #[serde(alias = "fullPath", alias = "full_path")]
     pub path: String,
     /// Whether the row is a folder (`isFolder`).
     #[serde(default, alias = "isFolder", alias = "is_folder")]
@@ -146,7 +146,7 @@ pub struct SearchResponse {
     #[serde(default)]
     pub total: Option<u64>,
     /// Result rows (`items`, or `results` as a tolerated alias).
-    #[serde(default, alias = "results")]
+    #[serde(alias = "results")]
     pub items: Vec<SearchItem>,
 }
 
@@ -322,10 +322,21 @@ mod tests {
     }
 
     #[test]
-    fn parses_empty_object_as_no_results() {
-        let response = parse_search_response("{}").unwrap();
-        assert!(response.items.is_empty());
-        assert_eq!(response.total, None);
+    fn rejects_unrelated_services_and_error_envelopes() {
+        for body in [
+            "{}",
+            r#"{"error":"disabled"}"#,
+            r#"{"items":[{"name":"a"}]}"#,
+        ] {
+            assert!(parse_search_response(body).is_err());
+        }
+    }
+
+    #[test]
+    fn accepts_explicit_empty_result_lists() {
+        for body in [r#"{"items":[]}"#, r#"{"results":[]}"#, "[]"] {
+            assert!(parse_search_response(body).unwrap().items.is_empty());
+        }
     }
 
     #[test]

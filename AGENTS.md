@@ -25,7 +25,7 @@ If a task conflicts with a locked decision, **stop and ask**; do not silently re
 ## 2. Project snapshot
 
 - Product: **Orbit Hub (环聚)**, a Windows 11 launcher with a radial ring and a KRunner-style list.
-- Status: **design/docs complete (2026-10-26 review closed, 32 issues: DI-01..27 + N1..N5); Phase 1a (Linux spike prep) complete in `spikes/` (core logic + 217 hermetic tests); Phase 1b-0 (GPUI stack-decision spike, A-007 pending) in progress; Phase 1b (Windows spikes) next. No app scaffold yet.**
+- Status: **design/docs complete (2026-10-26 review closed, 32 issues: DI-01..27 + N1..N5); Phase 1a (Linux spike prep) complete in `spikes/` (core logic + 217 hermetic tests); Phase 1b-0 (GPUI stack-decision spike, A-007 pending) in progress; Hook and provider work can proceed alongside A-007. No app scaffold yet.**
 - Target: Windows 11 23H2+ (24H2 / 25H2 tested), x64.
 - Stack (planned, A-001 locked): Tauri 2, React + TypeScript + Vite + Tailwind + Motion + Zustand, `tauri-specta`, Rust backend (`windows`, serde, tokio, notify, reqwest, tracing). **A-007 (pending-spike, 2026-11-22):** Rust + GPUI single-binary frontend is a candidate; A-001 stays Tauri until the 1b-0 spike passes its criteria and the maintainer declares it. Backend Win32 logic is stack-independent.
 - Packaging (planned): NSIS per-user + portable ZIP, unsigned, SHA256, updater in v0.2.
@@ -80,7 +80,7 @@ docs/assets/             README screenshots
 docx/                    exported Word/PDF documents
 spikes/                  Phase 1a prep (Cargo workspace; not the app scaffold)
   core/                  platform-logic, data-logic, provider-logic (pure, Linux-tested)
-  harness/               win-hook, tauri-window, provider-icon (Windows spike stubs)
+  harness/               gpui-window, provider-icon, win-hook, tauri-window
 ```
 
 Do not create a second app or a local HTTP server. The architecture is one Tauri process with a typed in-process bridge.
@@ -115,16 +115,17 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-Phase 1b-0 GPUI candidate — cross-compile the Windows exe from Linux (A-004/A-007):
+Phase 1b — build both current Windows probes from Linux (A-004/A-007):
 
 ```bash
 rustup target add x86_64-pc-windows-msvc   # one-time, needs writable RUSTUP_HOME
 cargo install cargo-xwin --locked          # one-time
-cd spikes/harness/gpui-window
-cargo xwin build --release --target x86_64-pc-windows-msvc
+cd spikes
+python3 harness/gpui-window/build-linux.py   # requires llvm-rc, embeds GPUI 0.2.2 shaders
+cargo xwin build --release --target x86_64-pc-windows-msvc -p provider-icon
 ```
 
-Copy the exe to Windows 11 24H2 to run/manual-test. CI `windows-latest` is the alternative build path.
+Copy the relevant executables to Windows 11 24H2 for the planned round. The current `windows-latest` job uploads only `gpui-window.exe`.
 
 ---
 
@@ -248,18 +249,15 @@ A task is done only when:
 
 ## 11. Current phase and next steps
 
-Current: **Phase 0 complete; Phase 1a (Linux spike prep) complete; Phase 1b-0 (GPUI stack-decision spike, A-007 pending) in progress; Phase 1b (Windows spikes) next.** Phase 1 is split into 1a (Linux) and 1b (Windows 11 24H2 real machine, 3/3/2-day timebox). Development is Linux-only (A-004): the Windows exe is cross-compiled with `cargo-xwin` or built in CI; Windows is a runtime/manual-test target. Phase 1a delivered the `spikes/core/*` pure-logic crates with 217 hermetic Linux tests (fmt/clippy clean) plus the three Windows harness skeletons + log templates.
+Phase 1a is complete (217 original core tests). The 2026-12-16 Windows 11 24H2 smoke test confirmed that GPUI runs. Four focus return warnings still need investigation. A-007 remains pending and A-001 stays locked to Tauri until the maintainer decides.
 
-Next, in order:
+Use [DEVELOPMENT §15](docs/DEVELOPMENT.md#15-phase-1-检查清单) for the remaining work. Aim for two more Windows test rounds, grouping independent changes between Linux builds.
 
-1. **Phase 1a — Linux spike prep** (DONE — 217 hermetic Linux tests, fmt/clippy clean): in the `spikes/` Cargo workspace, implemented platform-independent pure logic with hermetic Linux unit tests — `core/platform-logic` (hook key classifier, session-lock/clean-exit/safe-mode, CommandLineBuilder), `core/data-logic` (config schema/validation/migration/round-trip, search ranking/matchTier/dedup/pinyin-initials), `core/provider-logic` (Everything IPC framing, Listary types/URL, Explorer search-ms URL, probe cache/backoff). Created the three Windows harness stubs + log templates. **Did not build the app scaffold** — it stays gated on 1b closure (Q-009).
-2. **Phase 1b-0 — Stack-decision spike (GPUI candidate, A-007, ~2 days)** — in `spikes/harness/gpui-window/`, cross-compile a minimal GPUI ring window from Linux (`cargo-xwin`) or CI, run on Windows 11 24H2, and check the A-007 criteria (build, transparent ring window, click semantics, 100/100 focus, trigger/tray, perf). **A-001 stays Tauri** until this passes and the maintainer declares it. Runs before the window spike; hook/provider spikes are stack-independent and may run in parallel.
-3. **Phase 1b — Win hook spike** (3 days, Windows) — bare Win/Win+S, combo passthrough, Start-menu masking, 100/100 focus, safe mode, clean exit on shutdown, 60s re-install, IME/fullscreen/elevated foreground.
-4. **Phase 1b — Window spike** (3 days, Windows) — transparent ring-sized launcher, cursor positioning, per-monitor DPI, focus restore/failure, inside-swallow/outside-pass click semantics, settings window, memory baseline. Tauri/WebView2 per A-001; GPUI single binary if A-007 passes.
-5. **Phase 1b — Provider/icon spike** (2 days, Windows) — Everything IPC only (no HTTP), Listary HTTP, Explorer fallback, probe cache, Shell icons, `/favicon.ico`.
-6. **Scaffold** (after 1b closes) — frontend stack per the A-001/A-007 outcome (Tauri 2 + React/TS, or GPUI), Ring only (List v0.2), config, i18n, theme tokens, tray, single instance, CI. Lift the `spikes/core/*` pure logic into the backend; discard harnesses.
+1. **GPUI and hooks.** Extend the existing `gpui-window` probe. Reuse its hook, tray and focus path for 1.1. Record focus return separately from 100 consecutive hotkey acquisitions. Prepare provider work in parallel.
+2. **Selected window stack and providers.** After the A-007 decision, implement 1.2 on the chosen stack only. Check settings, provider states and icons together. Cover outstanding cases and affected regressions per [TESTING §5](docs/TESTING.md#5-windows-手测矩阵).
+3. **Scaffold.** Only after 1b closes, lift `spikes/core/*` into the backend. Build the Ring shell, config, i18n, tokens, tray, single instance and CI.
 
-Do not start with visual polish. The hook and window behavior are the make-or-break risks; each 1b spike must end with a recorded log and an explicit pass/fail decision. 1a prep does not relax the 1b gate or timebox.
+Prioritize hook and window behavior before visual polish. Shared observations can support several criteria. Keep separate decisions and daily logs with recordings for each spike. Retain the ~2-day stack evaluation and 3/3/2-day timeboxes, the Q-009 P0/P1 gate and the full release candidate matrix. Mark unverified native behavior pending until tested on real hardware.
 
 ---
 
