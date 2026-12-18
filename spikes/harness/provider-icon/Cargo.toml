@@ -6,7 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-provider-logic = { path = "../../core/provider-logic" }
+provider-logic = { path = "../../../src/backend/provider-logic" }
 
 [target.'cfg(windows)'.dependencies]
 # Capped local HTTP responses (including chunked bodies), no TLS or proxy.
@@ -19,6 +19,7 @@ windows = { version = "0.61", features = [
     "Win32_Graphics_Gdi",
     "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",
+    "Win32_System_Registry", # Required by the ShellExecuteExW binding.
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

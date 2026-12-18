@@ -31,6 +31,8 @@ node "$ARCHIFY" finalize lifecycle \
 - 当前图由 Archify showcase 校验通过；`docs/assets/` 是 README 预览图。
 - 2026-11-22：两张 HTML 从根目录 relocation 到本目录，**图内容未变**（仍是 2026-10-25 通过校验的渲染）。仅改 `meta.output` 与链接，未重生成；重生成需本机有真实浏览器（`browser-check` 门禁），只在改图语义时才需要。
 
+- 2026-12-16：用 Archify 3.3.0 更新运行时图的 Win 键路由、GPUI 视图与进程内 Rust 接口，重生成 README 预览图，showcase 四项校验通过。放行不产生窗口状态转移，生命周期图保持不变。
+
 ## 编辑规则
 
 - 改语义/节点/连线 → 改 JSON，不直接改 HTML。

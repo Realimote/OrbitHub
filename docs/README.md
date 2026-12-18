@@ -7,16 +7,20 @@
 ## 先读什么
 
 1. [`../DECISIONS.md`](../DECISIONS.md) — v1（≡ v0.1.0）锁定决策，唯一契约。
-2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — 运行时架构、模块、IPC、信任边界。
+2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — 运行时架构、模块、进程内接口、信任边界。
 3. [`UX.md`](UX.md) — 六胶囊、星环/列表、搜索、设置、动效。
 4. [`DEVELOPMENT.md`](DEVELOPMENT.md) — 开发流程、阶段、AI 工作流、完成定义。
 5. [`DATA-MODEL.md`](DATA-MODEL.md) / [`SEARCH.md`](SEARCH.md) — 配置与搜索细则。
+
+[推送到 GitHub 与 CI 触发条件](DEVELOPMENT.md#推送到-github)
 
 ## 全部文档
 
 | 文档 | 内容 |
 |---|---|
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | 单进程 Tauri、双窗口、钩子线程、模块、IPC、失效模式、性能预算 |
+| [Phase 1b 验收与交接](PHASE-1-CLOSEOUT.md) | 三项结论、延期理由、失败处理和复测时间 |
+| [Phase 2 首版手测](PHASE-2-SMOKE.md) | 便携包、启动、托盘、接管、配置和单实例 |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | 单进程 Rust + GPUI、双窗口、钩子线程、模块、进程内接口、失效模式、性能预算 |
 | [`DEVELOPMENT.md`](DEVELOPMENT.md) | 阶段计划、日常工作流、分支/提交、AI 协作、验证、完成定义 |
 | [`DEVELOPMENT-ISSUES.md`](DEVELOPMENT-ISSUES.md) | Phase 0 设计审查问题清单（2026-10-26 全部结案，含去向） |
 | [`UX.md`](UX.md) | 六胶囊、Ring（List v0.2）、搜索浮层、设置 IA、热键、动效、可访问性 |
@@ -40,7 +44,7 @@
 ## 文档维护规则
 
 - 2026-10-26 设计审查的 32 条（DI-01..27 + N1..N5）已全部结案，结论并入 [`../DECISIONS.md`](../DECISIONS.md)；逐条去向见 [`DEVELOPMENT-ISSUES.md`](DEVELOPMENT-ISSUES.md)。
-- 行为、配置、IPC、UI 变化必须同步更新对应文档。
+- 行为、配置、进程内接口、UI 变化必须同步更新对应文档。
 - 决策变化先改 [`../DECISIONS.md`](../DECISIONS.md)，再改文档/图。
 - 不删除旧决策；标记 superseded，保留历史。
 - 新文档先加到本索引。

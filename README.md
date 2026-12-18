@@ -6,7 +6,7 @@
 
 [Design decisions](DECISIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [UX](docs/UX.md) · [Roadmap](docs/ROADMAP.md) · [中文 README](README.zh.md)
 
-> **Phase 1b-0 is in progress.** The GPUI window prototype ran on Windows 11 24H2. The probe acquired focus on 105 of 124 hotkey attempts. Retest with Start open. The Orbit Hub app scaffold is still pending.
+> **Phase 2 is in progress.** The Rust + GPUI development build exercises the tray, hotkeys and static ring. No release is available yet.
 
 **AI coding agents:** start with [`AGENTS.md`](AGENTS.md), then [`DECISIONS.md`](DECISIONS.md).
 
@@ -53,18 +53,18 @@ Android, plugin system, AI/web search, clipboard history, window switcher, cloud
 
 See [DECISIONS.md](DECISIONS.md) and [docs/ROADMAP.md](docs/ROADMAP.md) for the full boundary and the v0.2 backlog.
 
-## Stack (planned)
+## Stack (A-007)
 
 | Layer | Choice |
 |---|---|
-| Shell | Tauri 2 |
-| Frontend | React + TypeScript + Vite + Tailwind + Motion + Zustand |
-| IPC types | `tauri-specta` |
+| Process | Single non-elevated Rust executable |
+| UI | GPUI 0.2.2 |
+| Internal API | Typed Rust commands and events |
 | Backend | Rust (`windows` crate, serde, tokio, notify, reqwest, tracing) |
 | Target | Windows 11 23H2+ (24H2 / 25H2 tested), x64 |
 | Packaging | NSIS per-user + portable ZIP |
 
-The frontend never calls Win32 directly. All Windows work lives behind typed Tauri commands and events. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The frontend never calls Win32 directly. All Windows work lives behind typed Rust commands and events. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Documentation
 
@@ -72,7 +72,7 @@ The frontend never calls Win32 directly. All Windows work lives behind typed Tau
 |---|---|
 | [DECISIONS.md](DECISIONS.md) | Locked v1 decisions, accepted defaults, v0.2 backlog |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Project development process, phases, AI workflow, definition of done |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Runtime model, modules, IPC, trust boundaries, failure modes |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Runtime model, modules, internal API, trust boundaries, failure modes |
 | [docs/UX.md](docs/UX.md) | Six capsules, ring/list behavior, search overlay, settings IA, motion |
 | [docs/DATA-MODEL.md](docs/DATA-MODEL.md) | Config schema, item types, paths, validation, migration |
 | [docs/SEARCH.md](docs/SEARCH.md) | App index, providers, ranking, result actions, diagnostics |
@@ -106,21 +106,21 @@ The frontend never calls Win32 directly. All Windows work lives behind typed Tau
 │   ├── assets/
 │   └── diagrams/              # Archify JSON sources + generated HTML
 ├── docx/                      # exported Word/PDF documents
-├── spikes/                    # Phase 1a prep: core pure logic + Windows harness stubs
-└── src/ + src-tauri/          # created in the scaffold phase
+├── spikes/                    # Windows regression probes
+└── src/                       # Orbit Hub and pure logic in backend/
 ```
 
 ## Development status
 
 - **Phase 0 — design/docs:** complete (2026-10-26 review closed, 32 issues).
-- **Phase 1a — Linux spike prep:** complete. Platform-independent pure logic + 217 hermetic unit tests in the `spikes/` Cargo workspace (hook classifier, session-lock, CommandLineBuilder, config schema, ranking, provider framing); Windows harness skeletons + log templates ready. Not the app scaffold.
-- **Phase 1b-0 — GPUI evaluation (A-007).** The maintainer reported no visible problems in the [2026-12-16 smoke test](spikes/harness/gpui-window/README.md#windows-11-24h2-smoke-test-2026-12-16). The log recorded four focus return warnings across 26 closes. Tauri remains the selected stack under A-001 pending full verification and the maintainer’s decision.
-- **Phase 1b — Windows verification.** The [hotkey run](spikes/harness/gpui-window/README.md#windows-11-24h2-hotkey-run-2026-12-16) peaked at 55 consecutive successes. Retest Start and 100 consecutive activations before [validating the chosen stack and providers](docs/DEVELOPMENT.md#15-phase-1-检查清单).
-- **Phase 2 — scaffold:** Tauri/React app, CI, config, i18n, tray (after 1b closes; lift `spikes/core/*` into `src-tauri/`).
+- **Phase 1 closed on 2026-12-18.** The maintainer confirmed that Explorer opened once with results. The [handoff](docs/PHASE-1-CLOSEOUT.md) tracks remaining checks and reasons for deferral.
+- **Phase 2 is in progress.** Startup configuration, localization, themes, tray and single-instance routing are ready for the [first manual smoke test](docs/PHASE-2-SMOKE.md).
 - **Phase 3 — v0.1:** ring, search, providers, settings, terminal (List in v0.2).
 - **Phase 4 — hardening:** performance, accessibility, installer, portable build.
 
-There is deliberately no `package.json` or `src-tauri/` yet. `spikes/` holds Phase 1 prep code only; do not run app build commands until the scaffold lands. Development is Linux-only (A-004): the Windows exe is cross-compiled with `cargo-xwin` or built in CI (`windows-latest`); Windows 11 24H2 is a runtime/manual-test target with no toolchain.
+Run `cargo test --locked --workspace` at the repository root. On Linux, use `python3 scripts/build-linux.py` and then `python3 scripts/package-smoke.py` for the portable smoke build. See the [toolchain and commands](docs/DEVELOPMENT.md#8-验证命令). Windows 11 24H2 is the manual runtime target.
+
+[Maintainer guide to pushing a branch and running CI](docs/DEVELOPMENT.md#推送到-github)
 
 ## License and contributions
 
@@ -128,4 +128,4 @@ MIT. **No external pull requests before v0.1.0.** Issues and design feedback are
 
 ## Acknowledgements
 
-Inspired by the Orbit Launcher in [NyxNiri](https://github.com/matsuzaka-yuki/NyxNiri) (Niri + Noctalia V5). Orbit Hub is an independent Windows project, not affiliated with NyxNiri. Built with Tauri, React, and Rust.
+Inspired by the Orbit Launcher in [NyxNiri](https://github.com/matsuzaka-yuki/NyxNiri) (Niri + Noctalia V5). Orbit Hub is an independent Windows project, not affiliated with NyxNiri. Built with Rust and GPUI.

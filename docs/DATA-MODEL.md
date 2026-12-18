@@ -3,6 +3,8 @@
 > 决策契约：[`../DECISIONS.md`](../DECISIONS.md)
 > 相关：[`ARCHITECTURE.md`](ARCHITECTURE.md) · [`UX.md`](UX.md) · [`SEARCH.md`](SEARCH.md)
 
+> [Phase 2 手测](PHASE-2-SMOKE.md)覆盖范围。首版沿用原 schema，启动时解析便携路径、校验配置、保存或读取最近有效副本。编辑后重启生效，热重载与设置编辑待接入。
+
 ---
 
 ## 1. 文件位置

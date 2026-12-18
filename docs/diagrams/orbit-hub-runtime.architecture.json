@@ -27,7 +27,7 @@
       "id": "winhook",
       "type": "security",
       "label": "Win 键路由",
-      "sublabel": "LL hook · Win / Win+S · 安全模式",
+      "sublabel": "安全模式 · 开始菜单和游戏放行",
       "icon": "security",
       "pos": [
         170,
@@ -39,10 +39,10 @@
       ]
     },
     {
-      "id": "webui",
+      "id": "gpui",
       "type": "frontend",
       "label": "Launcher UI",
-      "sublabel": "Ring / List + Settings · React + WebView2",
+      "sublabel": "GPUI · Ring 与设置窗口",
       "icon": "frontend",
       "pos": [
         370,
@@ -56,8 +56,8 @@
     {
       "id": "bridge",
       "type": "backend",
-      "label": "Tauri 命令桥",
-      "sublabel": "typed IPC · events",
+      "label": "Rust 命令接口",
+      "sublabel": "类型化请求与事件",
       "icon": "backend",
       "pos": [
         590,
@@ -195,7 +195,7 @@
       "label": "Orbit Hub 单进程 · 非提权",
       "wraps": [
         "winhook",
-        "webui",
+        "gpui",
         "bridge",
         "core",
         "launch",
@@ -217,7 +217,7 @@
     {
       "id": "show-ui",
       "from": "winhook",
-      "to": "webui",
+      "to": "gpui",
       "label": "show",
       "variant": "emphasis",
       "fromSide": "right",
@@ -225,9 +225,9 @@
     },
     {
       "id": "ui-commands",
-      "from": "webui",
+      "from": "gpui",
       "to": "bridge",
-      "label": "IPC",
+      "label": "进程内",
       "fromSide": "right",
       "toSide": "left"
     },

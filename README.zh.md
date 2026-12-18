@@ -6,7 +6,7 @@
 
 [决策清单](DECISIONS.md) · [运行时架构](docs/ARCHITECTURE.md) · [交互设计](docs/UX.md) · [路线图](docs/ROADMAP.md) · [English README](README.md)
 
-> **当前处于 Phase 1b-0。** GPUI 窗口原型已在 Windows 11 24H2 运行，热键获取焦点 105/124，待复测开始菜单场景。Orbit Hub 应用脚手架尚未开始。
+> **Phase 2 脚手架开发中。** 已建立 Rust + GPUI 工程。首版用于验证托盘、快捷键和静态星环，尚未发布。
 
 **AI 编码代理：** 先读 [`AGENTS.md`](AGENTS.md)，再读 [`DECISIONS.md`](DECISIONS.md)。
 
@@ -53,18 +53,18 @@ Android、插件系统、AI/网页搜索、剪贴板历史、窗口切换、云�
 
 完整边界和 v0.2 backlog 见 [DECISIONS.md](DECISIONS.md) 与 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-## 技术栈（计划）
+## 技术栈（A-007）
 
 | 层 | 选择 |
 |---|---|
-| 壳 | Tauri 2 |
-| 前端 | React + TypeScript + Vite + Tailwind + Motion + Zustand |
-| IPC 类型 | `tauri-specta` |
+| 进程 | 单一非提权 Rust 可执行文件 |
+| 界面 | GPUI 0.2.2 |
+| 内部接口 | 类型化 Rust 命令和事件 |
 | 后端 | Rust（`windows` crate、serde、tokio、notify、reqwest、tracing） |
 | 目标 | Windows 11 23H2+（主测 24H2 / 25H2），x64 |
 | 打包 | NSIS 每用户 + 便携 ZIP |
 
-前端不直接碰 Win32；所有 Windows 操作都在类型化 Tauri 命令/事件后面。见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+前端不直接碰 Win32；所有 Windows 操作都在类型化 Rust 命令和事件后面。见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 文档
 
@@ -72,7 +72,7 @@ Android、插件系统、AI/网页搜索、剪贴板历史、窗口切换、云�
 |---|---|
 | [DECISIONS.md](DECISIONS.md) | v1 已锁定决策、接受的默认、v0.2 backlog |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发流程、阶段、AI 工作流、完成定义 |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 运行时模型、模块、IPC、信任边界、失效模式 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 运行时模型、模块、进程内接口、信任边界、失效模式 |
 | [docs/UX.md](docs/UX.md) | 六胶囊、星环/列表行为、搜索浮层、设置 IA、动效 |
 | [docs/DATA-MODEL.md](docs/DATA-MODEL.md) | 配置 schema、条目类型、路径、校验、迁移 |
 | [docs/SEARCH.md](docs/SEARCH.md) | 应用索引、provider、排序、结果动作、诊断 |
@@ -106,21 +106,21 @@ Android、插件系统、AI/网页搜索、剪贴板历史、窗口切换、云�
 │   ├── assets/
 │   └── diagrams/              # Archify JSON 源 + 生成的 HTML
 ├── docx/                      # 导出的 Word/PDF
-├── spikes/                    # Phase 1a 准备：core 纯逻辑 + Windows harness 骨架
-└── src/ + src-tauri/          # 脚手架阶段创建
+├── spikes/                    # Windows 回归探针
+└── src/                       # Orbit Hub 与 backend/ 纯逻辑
 ```
 
 ## 开发状态
 
 - **Phase 0 — 设计/文档：** 完成（2026-10-26 审查结案，32 条）。
-- **Phase 1a — Linux spike 准备：** 完成。在 `spikes/` Cargo 工作区做平台无关纯逻辑 + 217 个 hermetic 单测（钩子分类、session-lock、CommandLineBuilder、配置 schema、排序、provider 报文）；Windows harness 骨架 + log 模板就位。不是应用脚手架。
-- **Phase 1b-0 — GPUI 技术栈评估（A-007）。** 维护者在 [2026-12-16 手测](spikes/harness/gpui-window/README.md#windows-11-24h2-smoke-test-2026-12-16)中未察觉异常，日志在 26 次关闭中记录到 4 次焦点归还警告。A-001 仍锁定 Tauri，待验证完成后由维护者裁定是否切换。
-- **Phase 1b — Windows 验证。** [第一轮热键测试](spikes/harness/gpui-window/README.md#windows-11-24h2-hotkey-run-2026-12-16)最长连续成功 55 次。先复测开始菜单与连续 100 次唤起，再按[阶段清单](docs/DEVELOPMENT.md#15-phase-1-检查清单)验证选定栈和文件服务。
-- **Phase 2 — 脚手架：** Tauri/React 应用、CI、配置、i18n、托盘（1b 结案后；把 `spikes/core/*` 提升进 `src-tauri/`）。
+- **Phase 1 已结案。** 2026-12-18 维护者确认资源管理器复测通过。[验收与交接表](docs/PHASE-1-CLOSEOUT.md)列出剩余实机项目与延期理由。
+- **Phase 2 进行中。** 已接入启动配置、双语、主题、托盘和单实例。[首版手测](docs/PHASE-2-SMOKE.md)待实机验证。
 - **Phase 3 — v0.1：** 星环、搜索、provider、设置、终端（List 在 v0.2）。
 - **Phase 4 — 加固：** 性能、可访问性、安装包、便携版。
 
-现在刻意没有 `package.json` 和 `src-tauri/`；`spikes/` 只是 Phase 1 准备代码，脚手架落地前不要跑应用构建命令。开发全程在 Linux（A-004）：Windows exe 用 `cargo-xwin` 交叉编译或 CI（`windows-latest`）构建；Windows 11 24H2 只作运行/手测靶机，不装工具链。
+在仓库根目录运行 `cargo test --locked --workspace`。Linux 交叉编译使用 `python3 scripts/build-linux.py`，执行 `python3 scripts/package-smoke.py` 生成便携手测包。见[工具链与命令](docs/DEVELOPMENT.md#8-验证命令)。Windows 11 24H2 仅用于运行和手测。
+
+[维护者推送分支与运行 CI 的步骤](docs/DEVELOPMENT.md#推送到-github)
 
 ## 许可证与贡献
 
@@ -128,4 +128,4 @@ MIT。**v0.1.0 发布前不接受外部 PR。** Issue 和设计反馈欢迎。�
 
 ## 致谢
 
-灵感来自 [NyxNiri](https://github.com/matsuzaka-yuki/NyxNiri) 的 Orbit Launcher（Niri + Noctalia V5）。Orbit Hub 是独立的 Windows 项目，与 NyxNiri 无隶属关系。技术栈为 Tauri、React、Rust。
+灵感来自 [NyxNiri](https://github.com/matsuzaka-yuki/NyxNiri) 的 Orbit Launcher（Niri + Noctalia V5）。Orbit Hub 是独立的 Windows 项目，与 NyxNiri 无隶属关系。技术栈为 Rust + GPUI。
