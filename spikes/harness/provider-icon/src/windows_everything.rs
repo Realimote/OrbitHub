@@ -1,5 +1,5 @@
 //! One query per message-only window. Acceptance and reply share a deadline.
-use crate::providers::{Outcome, LIMIT, QUERY, TIMEOUT_MS};
+use crate::providers::{Outcome, LIMIT, TIMEOUT_MS};
 use provider_logic::everything_ipc::{encode_query, QuerySpec, WINDOW_CLASS};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -45,14 +45,14 @@ unsafe extern "system" fn receive(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM
     LRESULT(1)
 }
 
-pub fn probe() -> Outcome {
+pub fn probe(sample: &str, names: &mut Vec<String>) -> Outcome {
     let name = HSTRING::from(WINDOW_CLASS);
     // SAFETY: lookup only. No service is started if the window is missing.
     let Ok(server) = (unsafe { FindWindowW(&name, None) }) else {
         return Outcome::MissingWindow;
     };
     // SAFETY: process module and static class name, message-only window owned
-    // by this console thread. Each registration and window is balanced here.
+    // by this calling thread. Each registration and window is balanced here.
     unsafe {
         let Ok(module) = GetModuleHandleW(None) else {
             return Outcome::Failed;
@@ -85,7 +85,7 @@ pub fn probe() -> Outcome {
             Ok(reply) => {
                 REPLY.set(None);
                 ID.set(ID.get().wrapping_add(1));
-                let result = query(server, reply, ID.get());
+                let result = query(server, reply, ID.get(), sample, names);
                 let _ = DestroyWindow(reply);
                 result
             }
@@ -96,8 +96,8 @@ pub fn probe() -> Outcome {
     }
 }
 
-fn query(server: HWND, reply: HWND, id: u32) -> Outcome {
-    let Ok(request) = encode_query(reply.0 as u32, id, &QuerySpec::new(QUERY, LIMIT)) else {
+fn query(server: HWND, reply: HWND, id: u32, sample: &str, names: &mut Vec<String>) -> Outcome {
+    let Ok(request) = encode_query(reply.0 as u32, id, &QuerySpec::new(sample, LIMIT)) else {
         return Outcome::Failed;
     };
     let payload = COPYDATASTRUCT {
@@ -135,12 +135,12 @@ fn query(server: HWND, reply: HWND, id: u32) -> Outcome {
     }
     loop {
         // SAFETY: PeekMessage dispatches sent messages, including the reply.
-        // No posted messages are dispatched from this console-only thread.
+        // No posted messages are dispatched from this dedicated worker.
         unsafe {
             let _ = PeekMessageW(&mut MSG::default(), Some(reply), 0, 0, PM_NOREMOVE);
         }
         if let Some(bytes) = REPLY.take() {
-            return super::providers::everything_result(id, bytes);
+            return super::providers::everything_result(id, bytes, names);
         }
         let remaining = deadline
             .saturating_duration_since(Instant::now())

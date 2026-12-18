@@ -35,7 +35,7 @@
 - v0.1.0 **不签名**；Windows SmartScreen 可能拦截。
 - README/Release 页面明确说明，并给 SHA256。
 - 未来：Azure Trusted Signing / EV 证书；签名后再考虑自动更新信任链。
-- Tauri updater 的更新清单签名（minisign）与 Windows Authenticode 是两件事；v0.2 生成并保管私钥。
+- 更新清单签名（minisign）与 Windows Authenticode 是两件事；v0.2 生成并保管私钥。
 
 ### 3.1 杀软误报（DI-21）
 
@@ -50,7 +50,7 @@
 
 ## 4. 自动更新（v0.2）
 
-- Tauri updater + GitHub Releases。
+- GitHub Releases，更新组件另选。
 - 更新清单单独签名；私钥不入库。
 - 更新前备份配置；失败回滚。
 - 稳定通道 / beta 通道（可选）。
@@ -60,12 +60,14 @@
 
 ## 5. CI 发布
 
+当前 Phase 2 的 [windows-build](../.github/workflows/windows-build.yml) 在 Linux 检查工作区，在 Windows 构建并上传 `OrbitHub-x64` 和 `gpui-window-x64` 两份 Actions 产物。日常开发按[推送说明](DEVELOPMENT.md#推送到-github)操作。手测 ZIP 由 Linux 本地生成。下列安装包、校验文件和发布草稿流程尚未接入，当前推送标签也不会创建 Release。
+
 ```text
 push/tag v*
   → GitHub Actions windows-latest
-  → pnpm install / test / lint / tsc
   → cargo fmt/clippy/test
-  → tauri build (NSIS + exe)
+  → cargo build --release (exe)
+  → makensis (NSIS)
   → portable zip
   → SHA256SUMS
   → draft release (manual publish)

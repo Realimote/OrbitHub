@@ -60,22 +60,22 @@ Android 版使用**不同技术栈、不同仓库**，本仓库不包含 Android
 
 ## 2. 平台与架构
 
-### A-001 · Windows 技术栈 — locked
+### A-001 · Windows 技术栈 — superseded-by A-007（2026-12-16）
 **Tauri 2 + React + TypeScript + Vite + Tailwind + Motion + Zustand + `tauri-specta`**；Rust 后端使用 `windows`、serde、tokio、notify、reqwest、tracing。Windows 与 Android 不共享 UI 技术栈。
 
 ### A-002 · 单进程、逻辑前后端分离 — locked
-一个**非提权** Tauri 进程。前端只通过类型化命令/事件调用后端，不直接碰 Win32；不是本地 HTTP 服务、不是双进程。未来的“服务化”属于 v0.2+，v1 不做。
+一个**非提权** Rust 进程。GPUI 视图只通过进程内类型化 Rust 命令和事件调用后端，不直接碰 Win32；不是本地 HTTP 服务、不是双进程。未来的“服务化”属于 v0.2+，v1 不做。
 
 ### A-003 · 双窗口 — locked（2026-10-26 修订）
 `launcher`：透明、无边框、置顶、不占任务栏、不可缩放，光标处出现后固定。
 `settings`：普通可缩放窗口、任务栏可见、记住尺寸，左侧固定侧边栏。
 
-> **2026-10-26 修订**：launcher 尺寸 = 星环/子环/结果浮层最大边界 + margin；**不做全屏 overlay**。背景用 CSS 半透明底盘，v0.1 不做桌面模糊；局部 Acrylic 留 v0.2 评估。
+> **2026-10-26 修订**：launcher 尺寸 = 星环/子环/结果浮层最大边界 + margin；**不做全屏 overlay**。背景用 GPUI 半透明底盘，v0.1 不做桌面模糊；局部 Acrylic 留 v0.2 评估。
 
 ### A-004 · 开发环境 — locked（2026-11-22 修订）
 **全部开发在 Linux**（编辑、编译、单元测试、交叉编译出 Windows exe）；Windows 24H2 只作**纯运行时/手测靶机，不需要装任何开发工具链**。交叉编译用 cargo-xwin（`x86_64-pc-windows-msvc`）或 CI `windows-latest` 出包；可选 Win11 VM 做日常迭代冒烟（结论只作参考）。**不能把 Linux/VM 上的构建当成 Windows 行为验证**——钩子/焦点/DPI/全屏/provider 等原生行为必须在 Win11 24H2 真机终验。
 
-> **2026-11-22 修订**：维护者不在 Windows 上开发（Windows 无开发环境）。流程改为 Linux-only 编码 + 交叉编译/CI 出包 + Windows 仅运行手测。原“Vite/浏览器预览”表述属 Tauri 栈；栈本身仍由 A-001（锁定）/ A-007（pending-spike 候选）决定，本条只约束开发环境，不预设栈。
+> **2026-11-22 修订**：维护者不在 Windows 上开发（Windows 无开发环境）。流程改为 Linux-only 编码 + 交叉编译/CI 出包 + Windows 仅运行手测。当前技术栈见 A-007。
 
 ### A-005 · 窗口与进程纪律 — locked（2026-10-26 修订）
 launcher 关闭后焦点还给上一个窗口；不抢全屏独占应用的焦点；单实例（第二次启动唤起已有实例）；不创建第二个 app/本地服务器。配置、搜索、启动、图标全部在 Rust 侧收口。
@@ -83,16 +83,21 @@ launcher 关闭后焦点还给上一个窗口；不抢全屏独占应用的焦�
 > **2026-10-26 修订**：前台焦点获取失败时，重试一次（`AttachThreadInput`），仍失败则**不显示**窗口 + toast；禁止显示一个吃不掉键盘的 launcher。窗口 spike 退出项：钩子触发后 100/100 获得键盘焦点。
 
 ### A-006 · 渲染与主题边界 — locked（2026-10-26 修订）
-v1 两套**内置布局**（Ring / List）+ **token 主题**（CSS 变量）。不做第三方布局代码、不做远程脚本、不做 eval。未来的 token 包必须是数据，不是代码。
+v1 两套**内置布局**（Ring / List）+ **token 主题**（Rust 类型化主题值）。不做第三方布局代码、不做远程脚本、不做 eval。未来的 token 包必须是数据，不是代码。
 
 > **2026-10-26 修订**：v0.1.0 只交付 Ring；List 随 v0.2 交付；两套内置布局的目标与边界不变。
 
-### A-007 · 前端栈候选：GPUI（全 Rust）— pending-spike（2026-11-22 提案）
-维护者提出改用 **Rust + GPUI**（Zed 的 GPU 加速 UI 框架，crates.io `gpui` 0.2.2）替代 A-001 的前端层（Tauri 2 + React/TS/Vite/Tailwind/Motion/Zustand/`tauri-specta`），整应用变为单一 Rust 二进制、无 WebView2。**Win32 后端逻辑（钩子/session lock/CommandLineBuilder/providers/config/图标）不变**；`spikes/core/*` 的 217 个纯逻辑单测与框架无关、继续有效。
+### A-007 · Windows 技术栈 Rust + GPUI — locked（2026-12-16）
+
+**维护者裁定**　采纳 Rust + GPUI，替代 A-001，结束 Phase 1b-0。应用为单一非提权 Rust 可执行文件，固定 `gpui = "=0.2.2"`。后台保留 `windows`、serde、tokio、notify、reqwest、tracing 和已有纯逻辑。视图通过类型化进程内接口访问后端。沿用 `gpui-window` 验证 1.1、1.2，停用 `tauri-window`。尚无产品脚手架或存量用户数据需要迁移。
+
+**裁定依据**　Linux 交叉编译的程序已在 24H2 真机运行。普通窗口先后连续成功 116/116、100/100。[最新一轮](spikes/harness/gpui-window/README.md#game-handoff-2026-12-16)记录首帧回调 p50/p95 16.959/22.552 ms、空闲工作集 63.86 MiB。普通开始菜单组有 5 次放行记录，游戏切换仍发生 3 次焦点失败。
+
+**保留验收项**　维护者同意将技术选型与剩余实机验收分开。1.1 跟踪全屏游戏转开始菜单和搜索、快捷键恢复、冲突与自愈。1.2 跟踪焦点归还和实际输入去向、透明区与窗外点击、窗口样式、DPI、多屏、设置窗口及性能复测。Q-009 的 P0/P1 门槛和 3/3/2 天时间盒保持不变。
 
 **动机**：单语言（去掉 TS/React/Node 工具链）；从 Linux 干净交叉编译到 Windows（契合 A-004）；无 WebView2 子进程（Q-005 内存潜在利好，待实测）；GPU 自定义渲染契合星环动效；DirectWrite 原生 CJK/IME。
 
-**状态**：`pending-spike`。**A-001 仍是锁定栈**，本条只是候选；只有决策 spike 通过且维护者宣布后，才把 A-001 标 superseded-by A-007 并同步改文档。已知风险：GPUI pre-1.0 破坏性变更（需 pin revision）；Windows 是其最新后端，`PopUp` 窗在 Win 上仍带边框/阴影（Zed #14063），skip-taskbar/置顶/点击穿透需裸 Win32 外挂（gpui-kit PR #2964 / adabraka-gpui fork）；无平台 a11y（2026 Zed 读屏不可用）——v0.1 已不承诺读屏（U-014）故可接受，但 v0.2 List+读屏逃生舱须重审。
+已知风险：GPUI pre-1.0 破坏性变更（需 pin revision）；Windows 是其最新后端，`PopUp` 窗在 Win 上仍带边框/阴影（Zed #14063），skip-taskbar/置顶/点击穿透需裸 Win32 外挂（gpui-kit PR #2964 / adabraka-gpui fork）；无平台 a11y（2026 Zed 读屏不可用）——v0.1 已不承诺读屏（U-014）故可接受，但 v0.2 List+读屏逃生舱须重审。
 
 **通过判据（栈决策 spike，Win11 24H2 真机，可观测）**：
 1. 构建：GPUI 应用能从 Linux 交叉编译到 `x86_64-pc-windows-msvc`（cargo-xwin）或在 CI `windows-latest` 构建，产出可运行 exe。
@@ -102,17 +107,19 @@ v1 两套**内置布局**（Ring / List）+ **token 主题**（CSS 变量）。�
 5. 触发/托盘：裸 Win/Win+S 经 `platform-logic` 分类器触发；托盘图标 + “显示启动器”可用；Alt+Space 兜底。
 6. 性能：按 `docs/TESTING.md` §6 量空闲内存 + 热键到可见（去掉 WebView2 后重定 Q-005 基线）。
 
-**失败后的产品形态**：若 GPUI 不能交叉编译/构建，或在时间盒内做不到环窗口语义/100/100 焦点 → **A-001（Tauri）维持不变**；或用同一 spike 评估更低风险的纯 Rust 备选（iced / egui / 裸 Win32+Skia）。无论哪种，1b 窗口 spike 用胜出栈执行。
+**评估记录**　以下保留约两天的选型过程和历次构建结果。各条状态仅对应当时的探针，最终裁定见本节开头。
 
-**影响面（若通过）**：A-001 superseded-by A-007；A-002 单进程不变（“Tauri 进程”→“Rust 进程”，类型化 IPC→进程内 Rust 调用，去 `tauri-specta`）；A-003/A-006 窗口/主题实现重定向（UX 规格不变）；Q-003 CI 去 pnpm/Vite/`tauri build` → cargo build/xwin + NSIS(`makensis`)；Q-004 去 Vitest（仅 Rust 单测）；Q-005 重定基线；DEVELOPMENT/ARCHITECTURE 前端章节重写；`harness/tauri-window` → `harness/gpui-window`。
+> **2026-11-22 构建探针（判据 1 证据）**：在本 Linux 开发机用 cargo-xwin 把 `gpui` 0.2.2（`default-features = false, features = ["windows-manifest"]`）交叉编译并链接成 Windows `PE32+ x86-64` exe（最小探针；工具链在 gitignored `.xwin/`，Windows SDK + gpui 依赖树已缓存）。**判据 1“能交叉编译出 exe”已获证**；判据 2–6（环窗口语义/点击/焦点/触发托盘/性能）仍须 Win11 24H2 真机验证，由 `spikes/harness/gpui-window/` 承载。本探针不宣布 spike 通过，当时仍沿用 A-001。
 
-**时间盒**：新增“栈决策 spike”（Phase 1b-0），约 2 个工作日，先于 1b 窗口 spike（1.2）；钩子 spike（1.1）与 provider spike（1.3）基本与栈无关，可并行。本 spike 不放宽 Q-009 的 P0/P1 脚手架前结案门槛。
+> **2026-12-16 · Windows 11 24H2 [手测记录](spikes/harness/gpui-window/README.md#windows-11-24h2-smoke-test-2026-12-16)**：维护者运行 `gpui-window.exe` 未察觉异常，判据 1 通过。日志记录 26 次显示、26 次关闭，其中 4 次关闭后未能确认焦点归还。判据 2–6 仍需补验，优先复测焦点归还与连续 100 次热键获取焦点。当时继续验证。
 
-> **2026-11-22 构建探针（判据 1 证据）**：在本 Linux 开发机用 cargo-xwin 把 `gpui` 0.2.2（`default-features = false, features = ["windows-manifest"]`）交叉编译并链接成 Windows `PE32+ x86-64` exe（最小探针；工具链在 gitignored `.xwin/`，Windows SDK + gpui 依赖树已缓存）。**判据 1“能交叉编译出 exe”已获证**；判据 2–6（环窗口语义/点击/焦点/触发托盘/性能）仍须 Win11 24H2 真机验证，由 `spikes/harness/gpui-window/` 承载。本探针不宣布 spike 通过，A-001 仍锁定。
+> **2026-12-16 · 同日[热键复测](spikes/harness/gpui-window/README.md#windows-11-24h2-hotkey-run-2026-12-16)**：24H2 构建 `842ae763530d` 观察到热键焦点获取 105/124，最长连续 55 次，判据 4 未达标。关闭后 105 次确认归还，另 3 次因点外或失焦跳过。维护者回忆失败与开始菜单已展开有关，原日志不能确认原因。最近 100 个有效热键首帧回调 p50/p95 为 14.623/19.749 ms，未采得空闲 RSS。修订探针后定向复测，当时尚未选型。
 
-> **2026-12-16 · Windows 11 24H2 [手测记录](spikes/harness/gpui-window/README.md#windows-11-24h2-smoke-test-2026-12-16)**：维护者运行 `gpui-window.exe` 未察觉异常，判据 1 通过。日志记录 26 次显示、26 次关闭，其中 4 次关闭后未能确认焦点归还。判据 2–6 仍需补验，优先复测焦点归还与连续 100 次热键获取焦点。**继续验证，A-007 保持 pending-spike**。A-001 和 Q-005 不变。
+> **2026-12-16 · [24H2 定向复测](spikes/harness/gpui-window/README.md#windows-11-24h2-retest-2026-12-16)**：构建 `a6d06b035784` 获取焦点 99/104，最长连续 96 次。5 次失败均记录 attach 错误 5，未记录开始菜单匹配。89 次确认归还，10 次主动跳过。首帧回调 p50/p95 为 16.981/25.379 ms，空闲工作集中位数 70.01 MiB。判据 4 未达标，继续分场景验证。
 
-> **2026-12-16 · 同日[热键复测](spikes/harness/gpui-window/README.md#windows-11-24h2-hotkey-run-2026-12-16)**：24H2 构建 `842ae763530d` 观察到热键焦点获取 105/124，最长连续 55 次，判据 4 未达标。关闭后 105 次确认归还，另 3 次因点外或失焦跳过。维护者回忆失败与开始菜单已展开有关，原日志不能确认原因。最近 100 个有效热键首帧回调 p50/p95 为 14.623/19.749 ms，未采得空闲 RSS。修订探针后定向复测，A-007 仍待维护者裁定。
+> **2026-12-16 · [分场景验证](spikes/harness/gpui-window/README.md#windows-11-24h2-split-runs-2026-12-16)**：构建 `0d527a25d948` 普通窗口热键 116/116，最近 100 帧 p50/p95 15.459/20.061 ms，空闲工作集 63.14 MiB。原生开始菜单组热键 3/12，失败 9 次均记录 attach 错误 5。维护者确认菜单未收起、环未显示、有系统提示。Alt+Space、托盘各成功一次。普通窗口连续计数达标，开始菜单场景未解决。
+
+> **2026-12-16 · 开始菜单独立检测**：构建 `4ed7d4d8f803` 的 12 次热键中，9 次系统报告开始菜单可见且前台为 SearchHost，定向 Esc 均投递成功，但均未收起菜单，焦点重试报错 5。另 3 次前台为 Other，获取焦点后失活。按维护者要求改用下述 T-001、T-004 路由。既有失败记录保留，后续结果见本节裁定依据。
 
 ---
 
@@ -125,6 +132,8 @@ v1 两套**内置布局**（Ring / List）+ **token 主题**（CSS 变量）。�
 - 两个 Win 触发器**独立开关**，默认开；关掉就不装对应钩子。
 
 > **2026-10-26 修订**：裸 Win / Win+S 不再承诺“必须 100% 可用”，改为可观测、可降级的加速入口。Alt+Space 注册失败 → 设置页 inline 报错 + 托盘 toast + 候选组合建议，**不静默改绑**。托盘“显示启动器”是最终保底入口。钩子失效时自动降级到组合键并提示，不锁死。
+
+> **2026-12-16 补充**：原生开始菜单可见时，裸 Win 和 Win+S 整次按键交给 Windows。不屏蔽 Start，不发送 Esc，不尝试抢焦点。菜单关闭后从下一次按键自动恢复，遵守用户暂停和安全模式。默认绑定不变。预期放行单独验收，不计入唤起次数。普通场景漏触发仍算失败。
 
 ### T-002 · HotKeys 页 — locked（2026-10-26 修订）
 全局热键全部在 OrbitHub Settings → HotKeys 统一管理。动作：打开主环 / 打开 Search / 切换 Ring-List / 打开 OrbitHub Settings / 暂停恢复 Win 接管。每个动作最多一个普通组合（`RegisterHotKey`），可为 `null`；**系统触发器只有 Win 单击、Win+S**，可关不可改成别的裸键。冲突检测 + 重置默认。环内 1–6/方向/Enter/Esc 固定，不在此页。
@@ -140,6 +149,8 @@ v1 两套**内置布局**（Ring / List）+ **token 主题**（CSS 变量）。�
 全屏独占应用前台时默认不弹（可配白名单）；关闭/失焦/Esc/点环外关闭；**窗口内透明区域的点击关闭并吞掉；窗口外点击穿透并关闭**；v1 不做逐像素穿透；关闭后焦点还给上一个窗口。焦点获取失败时重试一次，仍失败不显示 + toast（见 A-005）。
 
 > **2026-10-26 修订**：原“点环外吞掉这次点击”只在窗口内成立；窗口外无法吞掉，改为穿透。吞掉窗口外点击需要第二个全局钩子，v1 不做（见 U-010）。
+
+> **2026-12-16 补充**：可选游戏模式开启后，前台全屏游戏期间暂停所有唤起快捷键，包括 Win、Win+S 和 Alt+Space。支持系统自动检测及用户添加的游戏程序。从游戏打开原生开始菜单或搜索时继续放行，返回全屏游戏时保持禁用。窗口化、退出或切换至普通程序后重新判断并恢复原策略，不静默改键。保留托盘与已有独占全屏保护。1b 探针使用会话内开关和 EXE 列表，不引入配置文件或迁移。
 
 ### T-005 · 提权模型 — locked
 启动器自身永远非提权。管理员项每次走 `ShellExecuteEx` `runas`，**不做计划任务/服务静默提权**；UAC 关闭时可自然不弹，但代码路径按 UAC 开启设计。
@@ -186,7 +197,7 @@ URL 直接打开；否则 Web 行“用 Bing 搜索 …”，默认 Bing，可�
 待机胶囊 1.0↔1.015 呼吸（6s，错峰 0.2s），环上一条高光 12s 缓慢绕行；hover 抬升 2px/1.06、图标增亮（140ms）；选中 pill 展开，环偏转 2–3°；子环 20ms stagger；开/关场 0.92→1 弹簧 + 模糊淡入；搜索时环收缩、输入条展开。`prefers-reduced-motion` 退化；隐藏暂停待机；不做持续 360° 旋转。
 
 ### U-010 · 背景 — locked（2026-10-26 修订）
-不加全屏遮罩/桌面模糊，只给环局部阴影/光晕/CSS 半透明底盘；不做逐像素穿透；**窗口内透明区点击关闭并吞掉，窗口外点击穿透并关闭**。
+不加全屏遮罩/桌面模糊，只给环局部阴影/光晕/GPUI 半透明底盘；不做逐像素穿透；**窗口内透明区点击关闭并吞掉，窗口外点击穿透并关闭**。
 
 > **2026-10-26 修订**：窗口外点击无法在不加第二个全局钩子的前提下吞掉；v1 接受穿透。局部 Acrylic 模糊与“吞掉窗口外点击”都进 v0.2 评估。
 
@@ -312,18 +323,20 @@ About/Diagnostics：版本、构建、provider 状态、日志目录、复制诊
 **NSIS per-user + 便携 ZIP**，不做 MSI；安装到 `%LOCALAPPDATA%\Programs\OrbitHub`；自启写 HKCU；卸载默认保留 `%APPDATA%\OrbitHub` 配置。
 
 ### Q-002 · 签名与更新 — locked
-v1 **不签名**，发布 SHA256 + SmartScreen 说明；自动更新 **v0.2**（Tauri updater + GitHub Releases，更新清单单独签名）；v0.1 手动下载。
+v1 **不签名**，发布 SHA256 + SmartScreen 说明；自动更新 **v0.2**（GitHub Releases，更新组件另选，更新清单单独签名）；v0.1 手动下载。
 
 ### Q-003 · CI/发布 — locked
-GitHub Actions `windows-latest`：pnpm + Rust stable + 缓存；`cargo test`、`pnpm test`、`pnpm lint`、`tsc --noEmit`；`tauri build` 出 NSIS + 便携 ZIP；tag `v*` 生成 draft release，附 SHA256 + CHANGELOG；SemVer + Keep a Changelog；主干开发。
+GitHub Actions `windows-latest` 使用 Rust stable 和缓存，检查格式、Clippy、Rust 单测，`cargo build --release` 后用 NSIS（`makensis`）打包并生成便携 ZIP。tag `v*` 生成 draft release，附 SHA256 + CHANGELOG。沿用 SemVer、Keep a Changelog 与主干开发。
 
 ### Q-004 · 测试 — locked
-Rust 单测（配置/索引/ranking/provider 解析）+ Vitest（ranking/i18n）+ 手动 Windows smoke；v1 不做 Playwright E2E。钩子/窗口/提权/IME/多屏必须 Windows 手测。
+Rust 单测（配置/索引/ranking/provider 解析/视图状态/i18n）+ 手动 Windows smoke；v1 不做 Playwright E2E。钩子/窗口/提权/IME/多屏必须 Windows 手测。
 
 ### Q-005 · 性能预算 — locked（2026-10-26 修订）
 冷启动 <2s；热键到可见 <100ms；空闲内存 <150MB；应用搜索 <30ms；文件首屏 <300ms（Everything 热）；安装包 <30MB。
 
-> **2026-10-26 修订**：预算是**软目标 + 触发线**，不是发布硬门槛。先量；超 150MB 就改本条目并记录理由；实测 >250MB 或冷启动 >3s 时强制评估换栈/砍功能。测量口径见 `docs/TESTING.md` §6（含 WebView2 子进程、p50/p95）。
+> **2026-10-26 修订**：预算是**软目标 + 触发线**，不是发布硬门槛。先量；超 150MB 就改本条目并记录理由；实测 >250MB 或冷启动 >3s 时强制评估换栈/砍功能。测量口径见 `docs/TESTING.md` §6（GPUI 单进程工作集、首帧回调 p50/p95）。
+
+> **2026-12-16 基线**　24H2 探针数据见 A-007。采样值在软目标内，正式应用仍须按 §6 复测，预算和触发线保持不变。
 
 ### Q-006 · 日志 — locked
 `%LOCALAPPDATA%\OrbitHub\logs`，滚动 7 天/10MB；无遥测、无崩溃上传；诊断页可复制。
@@ -346,7 +359,7 @@ MIT；v0.1.0 前不收外部 PR；LICENSE 第一天放；README 中英双语；�
 - P0/P1 必须在脚手架前结案（改决策/改文档/降级为 P2 并写理由）；P2 可带明确 defer 进 Phase 2。
 - spike 由维护者按可观测判据宣布通过；不设第三方评审。
 
-> **2026-11-22 执行细化**：Phase 1 拆为 1a（Linux 准备：`spikes/` 工作区平台无关纯逻辑 + hermetic 单测，无硬时间盒）→ 1b（Win11 24H2 真机执行 1.1–1.3，3/3/2 工作日时间盒）。这是执行顺序细化，**不放宽**本条门槛：P0/P1 仍须在脚手架前结案，Tauri 应用脚手架仍等 1b；1a 不搭脚手架。core 纯逻辑在 1b 结案后提升进 `src-tauri/`。
+> **2026-11-22 执行细化**：Phase 1 拆为 1a（Linux 准备：`spikes/` 工作区平台无关纯逻辑 + hermetic 单测，无硬时间盒）→ 1b（Win11 24H2 真机执行 1.1–1.3，3/3/2 工作日时间盒）。这是执行顺序细化，**不放宽**本条门槛：P0/P1 仍须在脚手架前结案，应用脚手架仍等 1b；1a 不搭脚手架。core 纯逻辑在 1b 结案后提升进 Rust 应用的 `src/`。
 
 ---
 
@@ -411,6 +424,8 @@ MIT；v0.1.0 前不收外部 PR；LICENSE 第一天放；README 中英双语；�
 | 2026-11-22 | Q-009 执行细化：Phase 1 拆 1a（Linux `spikes/` 纯逻辑+单测）→ 1b（Win11 真机 3/3/2 天）；门槛/时间盒不变 | 开发机当前在 Linux，先做可本机验证的纯逻辑，降低真机时间盒风险 |
 | 2026-11-22 | A-004 修订：Linux-only 开发 + 交叉编译/CI 出包 + Windows 仅运行手测（无开发工具链） | 维护者不在 Windows 开发；Windows 无开发环境 |
 | 2026-11-22 | 新增 A-007（pending-spike）：GPUI 全 Rust 前端栈候选 + 栈决策 spike 判据/失败形态；A-001 暂不变 | 维护者提议 Rust+GPUI；单语言+Linux 交叉编译+无 WebView2，须真机 spike 验证环窗口/焦点后再定 |
+| 2026-12-16 | T-001、T-004 补充开始菜单放行与可选游戏模式 | 原生菜单未能收起，维护者选择将快捷键还给系统，并要求全屏游戏免打扰。默认键位、A-001 和 A-007 门槛不变 |
+| 2026-12-16 | 维护者锁定 A-007，替代 A-001，同步 A-002/003/006、Q-002 至 Q-005、Q-009 与 T-004 | 24H2 普通窗口连续 100/100，选定 Rust + GPUI 单进程。游戏与系统菜单交接留在 1.1，窗口缺项留在 1.2。保留原生后端，无产品数据迁移 |
 
 **改决策的流程：**
 
@@ -418,3 +433,7 @@ MIT；v0.1.0 前不收外部 PR；LICENSE 第一天放；README 中英双语；�
 2. 写清影响面：文档、图、配置迁移、测试、发布。
 3. 更新 `docs/` 对应文档；如涉及架构/状态，重跑 `docs/diagrams/` 的 JSON。
 4. 不要删除旧决策；标记 superseded，保留历史。
+
+### 2026-12-18 · Q-009 执行记录 · Phase 1b 结案
+
+维护者确认 Explorer 定向复测只打开一次且显示结果，指示进入 Phase 2。1.1 钩子与恢复、1.2 窗口、1.3 文件服务与图标分别按[验收与交接记录](docs/PHASE-1-CLOSEOUT.md)结案。采用现有 Rust + GPUI 路径，剩余验证按表中理由、失败处理及复测点逐项转 P2。无待决 P0/P1 阻止脚手架。S-003 首次请求不变，仅在路径错误 3 时以同范围的 Shell 已知文件夹名重试一次。保留 v0.1 范围、原生验收和发布矩阵，不变更 schema，无用户数据迁移。

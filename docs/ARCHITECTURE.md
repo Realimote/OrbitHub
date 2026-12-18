@@ -20,12 +20,12 @@ Orbit Hub 是一个 Windows 11 启动器，核心约束：
 
 ## 2. 进程与线程模型
 
-**一个非提权 Tauri 进程。**
+**一个非提权 Rust 进程。**
 
 ```text
 ┌──────────────────────────── OrbitHub.exe (non-elevated) ───────────────────────────┐
 │                                                                                    │
-│  WebView2 / React UI                     Tauri async runtime (Rust)               │
+│  GPUI views                              Rust services                            │
 │  ├─ launcher window (Ring/List)          ├─ command handlers                       │
 │  └─ settings window                      ├─ search orchestration                   │
 │                                          ├─ catalog / providers                    │
@@ -38,14 +38,14 @@ Orbit Hub 是一个 Windows 11 启动器，核心约束：
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **UI thread**：WebView2 + React。不做磁盘/网络/COM 阻塞调用。
-- **Tauri runtime**：命令、搜索、provider、配置、图标。异步/线程池。
+- **UI thread**：GPUI 窗口与视图。不做磁盘/网络/COM 阻塞调用。
+- **Rust workers**：命令、搜索、provider、配置、图标。异步/线程池。
 - **Hook thread**：独立的 Win32 消息循环；回调只做键位分类和入队。绝不调用 UI、配置、磁盘、网络。
 - **Hook watchdog**：同一线程上的定时器每 60s 重装钩子；解锁/显示/睡眠恢复时也重装。重装失败写日志 + 托盘状态。
 - **Coordinator**：接收钩子事件，决定 show/hide/back/search；设置窗口位置后再显示，避免闪烁。
 - **Tray / single-instance**：系统托盘、第二次启动唤起已有实例。
 
-> 线程划分是设计约束。实现时可以用 Tauri 的 runtime/channel，但“钩子回调不阻塞”是硬要求。
+> 线程划分是设计约束。工作线程与 GPUI 通过类型化消息或异步任务通信，但“钩子回调不阻塞”是硬要求。
 
 ---
 
@@ -55,7 +55,7 @@ Orbit Hub 是一个 Windows 11 启动器，核心约束：
 
 - 透明、无边框、置顶、不占任务栏、不可缩放、默认隐藏。
 - 尺寸按星环/子环/结果浮层的最大边界 + 安全 margin；**不做全屏 overlay**。
-- 背景是 CSS 半透明底盘；v0.1 不做桌面模糊（局部 Acrylic 留 v0.2 评估）。
+- 背景是 GPUI 半透明底盘；v0.1 不做桌面模糊（局部 Acrylic 留 v0.2 评估）。
 - 出现：读取光标位置 → 选显示器 → 工作区 clamp → 设置窗口位置 → show → 前端入场动画。
 - 出现后**固定**；不持续跟随鼠标。
 - 关闭：Esc / 再按 Win / 点环外 / 失焦；关闭后把焦点还给之前的窗口。
@@ -68,7 +68,9 @@ Orbit Hub 是一个 Windows 11 启动器，核心约束：
 
 - 普通可缩放窗口，任务栏可见，记住尺寸/位置。
 - 左侧固定侧边栏：General / Files / Websites / Applications / Terminal / Search / HotKeys / Appearance / 关于。
-- 与 launcher 共享前端 bundle、i18n、主题 token，但独立窗口实例。
+- 与 launcher 共享 GPUI 组件、i18n、主题 token，但独立窗口实例。
+
+1b 联合探针只在本次运行中记住设置窗尺寸和测试状态。托盘发送 `Command::Settings`，GPUI 复用同一窗口。视图以 `Action` 向独立工作线程提交请求，按 `Event` 更新结果、图标和完成状态。工作线程在同一进程内调用 `provider-icon` 库，Shell 线程只传出像素，不跨线程传递 COM 接口或 GDI 句柄。控制台探针可单独运行。联合探针不写产品配置。
 
 ### 3.3 焦点归还
 
@@ -90,11 +92,15 @@ Orbit Hub 是一个 Windows 11 启动器，核心约束：
 | `config` | 读取/校验/迁移/原子写/热重载/备份 | 失败保留 last good；`schemaVersion` |
 | `icons` | Shell 图标、favicon、字母头像、缓存 | 3s 超时；可关闭 favicon；无第三方服务 |
 | `state` | 托盘、单实例、session lock、诊断 | 无遥测；本地日志 |
-| `commands` | 类型化 IPC | 前端唯一入口；`tauri-specta` 生成类型 |
+| `commands` | 进程内 Rust 接口 | 视图调用后端的唯一入口，统一请求、结果和事件类型 |
 
 ### 4.1 钩子路由（关键）
 
-目标：裸 Win 单击开主环，Win+S 开 Search，其他 Win 组合正常。
+通常裸 Win 单击开主环，Win+S 开 Search，其他 Win 组合正常。先判断以下两项，任一要求放行时不发起对应动作。
+
+- **原生开始菜单。** 1b 托盘线程订阅 `IAppVisibilityEvents`，前台变化及定时检查通过 `IsLauncherVisible` 校正。Explorer 重启后重连，独立检查前台 SearchHost 或 StartMenuExperienceHost。任一信号为真即放行，COM 的否定通知不能清除前台宿主标志。钩子仅读原子标志。放行期间已按下的 Win 直到松开都归 Windows，已被接管的 S 完成原有按键配对。
+- **游戏模式。** 托盘线程观察系统 Direct3D 全屏信号，另对自选 EXE 比较前台进程完整路径与客户区是否覆盖所在显示器。前台变化时更新，同一窗口切换全屏通过 100 ms 定时器复核。生效时放行 Win 两入口并注销 Alt+Space。游戏中放行过 Win 后，全屏信号消失时保留 500 ms 以覆盖切换动画。确认开始菜单或搜索后持续保护，最后一次确认后再留 500 ms 等待游戏恢复。过渡期内重复按键不能自行续期。关闭游戏模式立即清除保护。退出保护时尝试原键注册。托盘和窗口控制器复查已排队的触发，避免状态改变后继续唤起。暂停、安全模式与独占全屏限制独立生效。
+- 仅在探针内保存本次运行的选择。程序路径不写入日志，不自动执行选中的程序。放行发生在窗口状态机之前，环内转移不变。
 
 设计要点：
 
@@ -134,7 +140,7 @@ Orbit Hub 是一个 Windows 11 启动器，核心约束：
 
 ---
 
-## 5. IPC 契约（草案）
+## 5. 进程内 Rust 接口（草案）
 
 > 名称可在脚手架阶段调整；原则是**类型化、最小面、前端不碰 Win32**。
 
@@ -163,7 +169,7 @@ Orbit Hub 是一个 Windows 11 启动器，核心约束：
 
 ### 5.3 原则
 
-- 所有请求/响应有类型；用 `tauri-specta` 生成 TS。
+- 请求、响应与事件使用共享 Rust 结构体和枚举。耗时操作交给后台任务，视图在 GPUI 主线程处理结果。
 - 前端不读写 config 文件；只通过命令。
 - 搜索结果带 `kind`（app/file/folder/url/web/command）、`source`（curated/indexed/file/web）和 `provider`。
 - 错误返回结构化 code + message；前端只做展示，不猜原因。
@@ -220,7 +226,7 @@ settings UI edit
 ## 7. 信任边界与安全
 
 - **进程边界**：Orbit Hub 进程非提权；管理员动作通过 `runas` 弹 UAC。进程内没有“提权模式”。
-- **前端边界**：WebView2 只加载本地打包资源；不加载远程页面；不执行用户提供的 HTML/JS。
+- **前端边界**：GPUI 只加载本地打包资源；不加载远程页面；不执行用户提供的 HTML/JS。
 - **配置边界**：配置是用户数据，但 `command`/`app` 条目可以执行程序。只在用户显式点击/回车时执行；不在加载/搜索时执行。
 - **Provider 边界**：Everything/Listary 是本机第三方；只读取搜索结果；不自动启动；失败降级。
 - **网络边界**：无后台请求；favicon 在添加/刷新时直连站点；Web 只在用户选择 Web 行时开浏览器。
@@ -244,7 +250,6 @@ settings UI edit
 | 配置校验失败 | 保留 last good；设置页显示错误；不白屏 |
 | 图标提取失败 | 占位图标；不阻塞列表 |
 | favicon 超时/404 | 字母头像；可手动换图 |
-| WebView2 缺失 | 安装器引导安装（Win11 通常自带） |
 | Explorer 重启 | 托盘/单实例不受影响；不崩溃 |
 | 全屏/提权窗口 | 按策略抑制或显示；记录已知限制 |
 
@@ -264,44 +269,33 @@ settings UI edit
 
 实现注意：图标懒加载、列表虚拟化（若需要）、搜索取消、避免在 UI 线程做 COM/磁盘、待机动画在隐藏时暂停。
 
-预算是**软目标 + 触发线**：实测超 150MB 记录并修 `DECISIONS.md` Q-005；>250MB 或冷启动 >3s 时强制评估换栈/砍功能。测量口径（含 `msedgewebview2` 子进程、p50/p95）见 [`TESTING.md`](TESTING.md) §6。
+预算是**软目标 + 触发线**：实测超 150MB 记录并修 `DECISIONS.md` Q-005；>250MB 或冷启动 >3s 时强制评估换栈/砍功能。测量口径（单进程工作集、首帧回调 p50/p95）见 [`TESTING.md`](TESTING.md) §6。
 
 ---
 
-## 10. 计划目录
+## 10. Phase 2 工程结构
 
-```text
-src/                     React + TS
-  app/                   window entry, routing
-  launcher/              ring + list
-  search/                search overlay/results
-  settings/              settings pages
-  theme/                 tokens + layouts
-  i18n/
-src-tauri/
-  src/main.rs
-  src/commands/
-  src/platform/hotkey.rs
-  src/platform/launch.rs
-  src/platform/shell.rs
-  src/platform/icons.rs
-  src/search/
-  src/catalog/
-  src/config/
-  src/state/
-```
+根工作区的 `orbit-hub` 生成单个普通权限的 `OrbitHub.exe`。启动时通过当前交互会话的 Local 互斥体判重（X-013）。后启动的进程只向托盘窗口投递显示星环或打开设置两种固定请求，随后退出。首个进程在启动 GPUI 和钩子之前加载配置、选择语言。
 
-目录在脚手架阶段创建；本文只锁定边界，不锁定文件名。
+| 路径 | 责任 |
+|---|---|
+| `src/backend/` | 平台、配置与排序、文件来源三个纯逻辑 crate |
+| `src/platform/` | 单实例、钩子、托盘、焦点及窗口控制器，处理类型化命令 |
+| `src/config.rs`、`src/session.rs` | 配置文件适配、便携路径和会话标记 |
+| `src/ui/`、`src/theme.rs`、`src/i18n/` | GPUI 星环和只读设置、主题与双语文案 |
+| `spikes/harness/` | 回归工具，gpui-window 通过 Rust 的 `#[path]` 复用原生控制器并提供独立诊断视图 |
+
+首版读取启动快照。后续接入配置变更事件、滚动日志和实际搜索。探针的服务查询、取图和测试按钮仅在探针中使用。
 
 ---
 
 ## 11. 主要风险
 
 1. **Win 钩子边缘行为**（游戏/反作弊/提权/RDP/IME）。→ Phase 1 spike + 安全模式 + 文档。
-2. **Tauri/WebView2 透明窗与焦点**。→ Phase 1 spike；必要时用 Win32 调整。
+2. **GPUI 透明窗与焦点**。→ Phase 1 spike；必要时用 Win32 调整。
 3. **Listary 7 API 实际返回**。→ 安装实测；不足则降级 Everything/Explorer。
 4. **Everything IPC ACL**（管理员运行时）。→ 引导 Service + 非提权运行；不做 HTTP 兜底。
-5. **内存/启动**。→ 窗口 spike 先量（含 WebView2 子进程）；超 150MB 记录并修 Q-005；>250MB 触发换栈评估。避免大依赖；图标懒加载。
+5. **内存/启动**。→ 窗口 spike 先量（单进程工作集）；超 150MB 记录并修 Q-005；>250MB 触发换栈评估。避免大依赖；图标懒加载。
 6. **设置页范围过大**。→ 先做四类叶子条目 CRUD + 设置页骨架 + hotkeys + provider；外观 token 后置。
 
 ---

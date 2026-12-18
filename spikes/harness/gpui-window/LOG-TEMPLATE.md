@@ -1,7 +1,7 @@
-# Phase 1b-0 log — gpui-window (A-007 GPUI candidate)
+# Phase 1b log — gpui-window (1.1 / 1.2)
 
 > One page per day (Q-009). Daily pages are gitignored (`spikes/logs/`); the
-> pass/fail decision is recorded in `DECISIONS.md` A-007. Copy this template to
+> maintainer chose GPUI under A-007. Copy this template to
 > `spikes/logs/gpui-window-YYYY-MM-DD.md`.
 
 ## Day / date / machine
@@ -45,8 +45,10 @@
 - [ ] Verify keyboard focus 100/100, no visible flash on rejection, and focus return on Esc. Outside clicks should leave focus with the clicked app.
 - [ ] Restart Explorer. Check that one tray icon returns and both the tray menu and Alt+Space can still open the launcher.
 
+- [ ] In fullscreen games, open Start/Search and immediately press Win or Win+S again. Repeat after two seconds. Record pass-through, Alt+Space registration, return to game and ordinary desktop recovery.
+
 ## Decision (maintainer, Q-009)
 
-- ☐ GPUI passes → propose superseding A-001 (dated DECISIONS entry + amend A-002/Q-003/Q-004/Q-005)
-- ☐ GPUI fails → A-001 Tauri stays; next candidate: iced / egui / raw Win32+Skia
-- ☐ Inconclusive → continue (timebox ~2 days; do not relax the 1b gate)
+- Hook (1.1) verdict, evidence, remaining risks and fallback
+- Window (1.2) verdict, evidence, remaining risks and fallback
+- P0/P1 disposition and reasons for any deferral

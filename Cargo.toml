@@ -1,0 +1,67 @@
+[workspace]
+resolver = "2"
+members = ["src/backend/*", "spikes/harness/*"]
+default-members = [".", "src/backend/*"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flume = "0.11"
+gpui = { version = "=0.2.2", default-features = false, features = ["windows-manifest"] }
+raw-window-handle = "0.6"
+# The IAppVisibilityEvents implementation macro refers directly to windows-core.
+windows-core = "0.61"
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Globalization",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[package]
+name = "orbit-hub"
+version = "0.1.0-dev"
+edition.workspace = true
+license.workspace = true
+publish = false
+default-run = "OrbitHub"
+
+[[bin]]
+name = "OrbitHub"
+path = "src/main.rs"
+
+[dependencies]
+data-logic = { path = "src/backend/data-logic" }
+platform-logic = { path = "src/backend/platform-logic" }
+provider-logic = { path = "src/backend/provider-logic" }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+flume.workspace = true
+gpui.workspace = true
+raw-window-handle.workspace = true
+windows.workspace = true
+windows-core.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

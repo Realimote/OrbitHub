@@ -116,7 +116,7 @@ Everything → Listary → Explorer
 - 没有 provider 时，Files 组显示“安装 Everything 获得即时文件搜索”+ 官方链接；已安装任意一个则不提示。
 - “用 Explorer 搜索”动作：
   `search-ms:query=<q>&crumb=location:shell%3A%2F%2FMyComputer`
-  打开 This PC 搜索；慢，但永远可用。
+  打开“此电脑”搜索。1b 探针仅在系统返回路径不存在（Win32 3）时按 [Shell 的位置语法](https://learn.microsoft.com/en-us/windows/win32/shell/search-protocol-crumb)用 `crumb=location:shell%3AMyComputerFolder` 重试一次，查询词和范围不变。再次失败则报告错误，不移除范围或自动启动其他程序。
 - Explorer 结果不内联显示；是显式动作，不是异步结果源。
 
 ### 4.5 Windows Search

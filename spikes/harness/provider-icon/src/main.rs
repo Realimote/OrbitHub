@@ -1,16 +1,6 @@
-//! Orbit Hub Phase 1b spike harness: provider + icon extraction (throwaway).
-//!
-//! The Windows console probe checks Shell icon extraction independently of the
-//! provider integration. See README.md and LOG-TEMPLATE.md.
-
-#[cfg(any(windows, test))]
-mod providers;
+//! Standalone Phase 1b console.
 #[cfg(windows)]
-mod windows_everything;
-#[cfg(windows)]
-mod windows_icons;
-#[cfg(windows)]
-mod windows_providers;
+use provider_icon::{windows_icons, windows_providers};
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
@@ -28,6 +18,8 @@ fn run() -> std::io::Result<()> {
     let mut args = std::env::args_os().skip(1).peekable();
     let count = args.len();
     match args.peek().and_then(|s| s.to_str()) {
+        Some("--everything") if count == 1 => windows_providers::run(None),
+        Some("--everything") => Err(std::io::Error::other("usage: --everything")),
         Some("--providers") => {
             args.next();
             let port = match args.next() {
@@ -41,7 +33,7 @@ fn run() -> std::io::Result<()> {
             if args.next().is_some() {
                 return Err(std::io::Error::other("usage: --providers [port]"));
             }
-            windows_providers::run(port)
+            windows_providers::run(Some(port))
         }
         Some("--explorer") if count == 1 => windows_providers::explorer(),
         _ => windows_icons::probe(args.map(std::path::PathBuf::from).collect()),

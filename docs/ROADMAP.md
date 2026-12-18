@@ -7,8 +7,8 @@
 | 阶段 | 目标 | 状态 |
 |---|---|---|
 | Phase 0 | 产品/架构/交互设计、决策清单、两张图 | ✅ 完成（2026-10-25）；审查修订（2026-10-26） |
-| Phase 1 | 技术 spike：1a Linux 准备 → 1b-0 栈决策 → 1b 钩子、透明窗、provider 与图标 | ✅ 1a 完成（217 单测）；⏳ 1b-0 GPUI 已在 Win11 24H2 运行，焦点归还与钩子共测；⏳ 1b 三项待验收（3/3/2 天） |
-| Phase 2 | Tauri/React 脚手架、CI、配置、i18n、托盘 | 计划 |
+| Phase 1 | 技术 spike：1a Linux 准备 → 1b-0 栈决策 → 1b 钩子、透明窗、provider 与图标 | [已结案并交接](PHASE-1-CLOSEOUT.md)（2026-12-18） |
+| Phase 2 | Rust + GPUI 脚手架、CI、配置、i18n、托盘 | 进行中 |
 | Phase 3 | v0.1 功能（六胶囊、搜索、设置、终端） | 计划 |
 | Phase 4 | 加固、性能、安装包、手测矩阵 | 计划 |
 | v0.2 | 自动更新、Windows Search、拖拽、recents/pin 等 | backlog |
@@ -18,35 +18,33 @@
 
 ## Phase 1 — 技术 spike
 
-**剩余工作计划集中到两轮 Windows 11 24H2 手测。** Linux 负责编码、自动测试与出包，Windows 只运行测试。按 [DEVELOPMENT §15](DEVELOPMENT.md#15-phase-1-检查清单) 执行。
+以下保留原计划与判据。实测和延期项见[交接表](PHASE-1-CLOSEOUT.md)。
+
+**Phase 1b 采用两轮 Windows 11 24H2 手测。** Linux 负责编码、自动测试与出包，Windows 只运行测试。按 [DEVELOPMENT §15](DEVELOPMENT.md#15-phase-1-检查清单) 执行。
 
 | 轮次 | 一起验证 | 本轮产出 |
 |---|---|---|
 | 第一轮 | 1b-0 GPUI 与 1.1 钩子共测热键、焦点、点击和性能 | A-007 栈决策、钩子验证记录和缺项 |
 | 第二轮 | 1.2 选定栈的窗口和 1.3 provider/图标共用设置窗口，补齐受影响或遗漏的用例 | 1.1–1.3 各自的结论与问题处理记录 |
 
-1.1 和 1.3 可与 1b-0 并行准备。3/3/2 个工作日是各项时间盒，提前满足判据即可由维护者裁定结案。保留每日记录、录屏和维护者裁定。P0/P1 依 Q-009 结案后再搭脚手架。
+1.1 游戏切换回归可与 1.2、1.3 并行。3/3/2 个工作日是各项时间盒，提前满足判据即可由维护者裁定结案。保留每日记录、录屏和维护者裁定。P0/P1 依 Q-009 结案后再搭脚手架。
 
 ### 1a. Linux spike 准备（已完成）
 
-在 `spikes/` Cargo 工作区抽出平台无关纯逻辑 + hermetic Linux 单测，降低 1b 真机时间盒风险。**不搭 Tauri 应用脚手架**（仍等 1b 结案）。
+在 `spikes/` Cargo 工作区抽出平台无关纯逻辑 + hermetic Linux 单测，降低 1b 真机时间盒风险。这三个 crate 已于 Phase 2 迁入 `src/backend/`。
 
 - `core/platform-logic/`：钩子按键分类状态机、`session.lock`/clean-exit/安全模式判定、`CommandLineBuilder`（argv 转义 + cmd 元字符）。
 - `core/data-logic/`：配置类型/校验/迁移/round-trip（按 `DATA-MODEL.md`）、搜索排序/matchTier/去重/拼音首字母层（按 `SEARCH.md`）。
 - `core/provider-logic/`：Everything IPC 报文封装、Listary 请求/响应类型 + URL、Explorer `search-ms:` URL、探测缓存/退避。传输走 trait + mock，测试不联网。
 - `harness/{win-hook,tauri-window,provider-icon}/`：三个 1b spike 最小骨架 + README + log 模板。
 
-约束：core crate 不依赖 Windows API；`cargo test` 在 Linux 全绿；hermetic；`thiserror`；不在用户/OS 输入上 `unwrap`；fmt/clippy 干净。1b 结案后把 core 纯逻辑提升进 `src-tauri/`（platform-logic→`platform/`+`state/`+`launch/`；data-logic→`config/`+`search/`；provider-logic→`search/providers`），harness 可丢弃。
+约束：core crate 不依赖 Windows API；`cargo test` 在 Linux 全绿；hermetic；`thiserror`；不在用户/OS 输入上 `unwrap`；fmt/clippy 干净。1b 结案后把 core 纯逻辑提升进 `src/`（platform-logic→`platform/`+`state/`+`launch/`；data-logic→`config/`+`search/`；provider-logic→`search/providers`），harness 可丢弃。
 
 **1a 退出：** 三个 core crate 单测覆盖判据并通过、fmt/clippy 干净、harness 骨架就位。完成 1a 不解除 1b 真机门槛。
 
-### 1b-0. 栈决策 spike（GPUI 候选，A-007，~2 天，先于 1.2）
+### 1b-0. 栈决策（A-007，约 2 天，已结案）
 
-评估 **Rust + GPUI（全 Rust，单二进制，无 WebView2）** 替代 A-001 前端层（Tauri/React/TS）。**A-001 仍锁定 Tauri**；spike 按判据通过 + 维护者宣布后才 superseded。代码在 `spikes/harness/gpui-window/`，Linux `cargo-xwin` 交叉编译或 CI `windows-latest` 出 exe，真机手测。
-
-- 判据：① 出可运行 exe；② 透明/无边框/环大小/置顶/不占任务栏 + 光标圆心 + clamp + 每屏 DPI；③ 内吞/外穿透；④ 焦点 100/100 + 失败不显示 + toast + 归还；⑤ 裸 Win/Win+S + 托盘 + Alt+Space；⑥ 内存/延迟实测重定 Q-005。
-- 失败：A-001 Tauri 维持，或同 spike 评估 iced/egui/裸 Win32+Skia。
-- 1.1 钩子 / 1.3 provider 与栈无关，可并行。不放宽 Q-009。
+2026-12-16 维护者选定 Rust + GPUI。24H2 普通窗口连续获取焦点 100/100。1.1 跟踪从全屏游戏进入系统开始菜单和搜索时的连续放行、返回游戏及切走恢复。1.2 沿用 `gpui-window`，继续验证焦点归还、点击、样式、多屏 DPI、设置窗口和性能。Q-009 仍适用。
 
 ### 1.1 Win 钩子（3 天）
 
@@ -63,7 +61,7 @@
 
 ### 1.2 窗口（3 天）
 
-> A-001 锁定 Tauri/WebView2；若 1b-0（A-007）通过则改 GPUI 单二进制，下列判据不变（内存口径去掉 WebView2 子进程）。
+> 采用 A-007 选定的 GPUI 窗口，沿用 1.1 的钩子和托盘。
 
 - 透明/无边框/置顶/不占任务栏；
 - 光标圆心 + 工作区 clamp；
@@ -71,7 +69,7 @@
 - 焦点归还；焦点失败不显示 + toast；
 - 点击语义：窗口内吞、窗口外穿透；
 - settings 普通窗口；
-- 内存/显示延迟初测（含 WebView2 子进程）。
+- 内存/显示延迟初测（GPUI 单进程工作集）。
 
 **退出：** 1440p/4K、100/150/200% DPI 位置正确；无闪烁；焦点稳定；点击语义与文档一致；内存有可比较的数字。
 
@@ -90,8 +88,10 @@
 
 ## Phase 2 — 脚手架
 
-- Tauri 2 + React/TS/Vite/Tailwind/Motion/Zustand；
-- `tauri-specta` 类型化 IPC；
+首版已交叉编译。下一步按[首版手测](PHASE-2-SMOKE.md)验证原生路径，补配置热重载与本地滚动日志，核对 Windows CI。
+
+- Rust + GPUI 0.2.2；
+- 进程内类型化 Rust 命令与事件；
 - 配置读写/校验/迁移/热重载；
 - i18n（zh-CN / en-US）；
 - 主题 token + Ring 空壳（List 进 v0.2）；
