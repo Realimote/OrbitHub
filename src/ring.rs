@@ -15,6 +15,18 @@ const FADE_SECONDS: f32 = 0.20;
 pub const RELEASE_SECONDS: f32 = DIM_SECONDS + HOLD_SECONDS + FADE_SECONDS;
 pub const SWEEP_INSET: f32 = 9.;
 
+/// Both directions share one timeline so an interrupted switch reverses in place.
+#[derive(Default)]
+pub struct SearchTransition(f32);
+
+impl SearchTransition {
+    pub fn advance(&mut self, search: bool, dt: f32) -> f32 {
+        let step = dt / 0.24;
+        self.0 = (self.0 + if search { step } else { -step }).clamp(0., 1.);
+        self.0 * self.0 * (3. - 2. * self.0)
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct Pill {
     pub expansion: f32,
@@ -144,6 +156,19 @@ pub fn entries(category: &Category) -> Vec<&str> {
 mod tests {
     use super::*;
     use crate::layout::capsule_centers;
+
+    #[test]
+    fn search_transition_reverses_and_can_skip_motion() {
+        let mut t = SearchTransition::default();
+        assert_eq!(t.advance(false, 1.), 0.);
+        let first = t.advance(true, 0.06);
+        assert!(first > 0. && first < 0.5);
+        assert_eq!(t.advance(true, 0.06), 0.5);
+        assert_eq!(t.advance(false, 0.06), first);
+        assert_eq!(t.advance(true, 1.), 1.);
+        assert_eq!(t.advance(false, 0.12), 0.5);
+        assert_eq!(t.advance(false, 1.), 0.);
+    }
 
     #[test]
     fn release_holds_half_light_while_the_hint_collapses() {

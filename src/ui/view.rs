@@ -29,6 +29,7 @@ pub struct RingView {
     changed: Instant,
     frame: Instant,
     pills: [ring::Pill; 6],
+    search_transition: ring::SearchTransition,
 }
 
 impl RingView {
@@ -57,6 +58,7 @@ impl RingView {
             changed: Instant::now(),
             frame: Instant::now(),
             pills: Default::default(),
+            search_transition: Default::default(),
         }
     }
 
@@ -68,9 +70,12 @@ impl RingView {
         self.children = Children::default();
         self.system_motion = system_motion;
         self.changed = Instant::now();
+        // Search and subrings stop requesting frames when idle.
+        self.frame = self.changed;
         if self.session != session {
             self.session = session;
-            self.frame = self.changed;
+            // Direct Win+S should never flash the ring.
+            self.search_transition.advance(page == Page::Search, 1.);
             self.opened = self.changed;
             self.pills = Default::default();
         }
@@ -149,10 +154,7 @@ impl RingView {
             "hintSearch",
             "hintSettings",
         ][i];
-        let icon = CategoryId::ALL
-            .iter()
-            .position(|id| Some(id.default_icon()) == category.icon.name.as_deref())
-            .unwrap_or(i);
+        let icon = super::orbit::category_icon(category, i);
         let mut text = div().flex_1().min_w_0().flex().flex_col().child(
             div()
                 .truncate()
@@ -177,7 +179,7 @@ impl RingView {
         capsule(c, light)
             .px(px(8.))
             .gap(px(6.))
-            .cursor_pointer()
+            .when(self.page != Page::Search, |d| d.cursor_pointer())
             .child(
                 div()
                     .flex_none()
@@ -314,26 +316,29 @@ impl RingView {
     }
 
     fn search(&self, c: Palette, cx: &mut Context<Self>, progress: f32) -> Div {
-        let width = 280. + 84. * progress;
+        let width = 248. + 116. * progress;
         let mut chips = div().flex().gap(px(8.));
         for i in 0..6 {
             chips = chips.child(
                 surface(c, i == 4)
                     .size(px(38.))
                     .justify_center()
-                    .cursor_pointer()
-                    .hover(|d| d.border_color(rgb(c.accent)))
-                    .child(glyph(i, if i == 4 { c.accent } else { c.ink }))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.enter(i);
-                        }),
-                    ),
+                    .when(self.page == Page::Search, |d| {
+                        d.cursor_pointer()
+                            .hover(|d| d.border_color(rgb(c.accent)))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.enter(i);
+                                }),
+                            )
+                    })
+                    .child(glyph(i, if i == 4 { c.accent } else { c.ink })),
             );
         }
         div()
+            .absolute()
             .size_full()
             .flex()
             .flex_col()
@@ -357,7 +362,7 @@ impl RingView {
                             .child(label("backHint")),
                     ),
             )
-            .child(chips)
+            .child(chips.opacity(progress))
     }
 }
 
@@ -388,11 +393,12 @@ impl Render for RingView {
         };
         self.frame = now;
         let progress = 1. - (1. - elapsed / 0.18).max(0.).powi(3);
-        let transition = 1. - (1. - page_elapsed / 0.18).max(0.).powi(3);
+        let searching = self.page == Page::Search;
+        let mix = self.search_transition.advance(searching, dt);
         let animating = match self.page {
             Page::Ring => true,
             Page::Children(_) => page_elapsed < ring::RELEASE_SECONDS,
-            Page::Search => transition < 1.,
+            Page::Search => mix < 1. || progress < 1.,
         };
         if motion && window.is_window_active() && animating {
             window.request_animation_frame();
@@ -423,9 +429,14 @@ impl Render for RingView {
                     cx.notify();
                 }
             }));
-        if self.page == Page::Search {
-            return root.child(self.search(c, cx, transition));
+        if mix > 0. {
+            root = root.child(self.search(c, cx, mix * progress).opacity(mix));
         }
+        if mix == 1. {
+            return root;
+        }
+        let mut layer = div().absolute().size_full().opacity(1. - mix);
+        let radius = RADIUS * (0.92 + 0.08 * progress) * (1. - 0.19 * mix);
         let categories = &snapshot.config.categories;
         let parent = match self.page {
             Page::Children(id) => categories.iter().position(|c| c.id == id),
@@ -435,10 +446,9 @@ impl Render for RingView {
         for (i, pill) in self.pills.iter_mut().enumerate() {
             pill.advance(active == Some(i), dt);
         }
-        let radius = RADIUS * (0.92 + 0.08 * progress);
         let sweep = (motion && parent.is_none()).then_some(ring::angle(0) + elapsed * TAU / 12.);
         let lights = std::array::from_fn(|i| self.pills[i].brightness(i, sweep));
-        root = root.child(track(
+        layer = layer.child(track(
             c,
             radius,
             lights,
@@ -447,9 +457,9 @@ impl Render for RingView {
             parent.is_some(),
         ));
         if let Some(i) = parent {
-            root = self.subring(root, c, i, &categories[i], page_elapsed, cx);
-        } else {
-            root = root.on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+            layer = self.subring(layer, c, i, &categories[i], page_elapsed, cx);
+        } else if self.page == Page::Ring {
+            layer = layer.on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 if this.pointer != Some(event.position) {
                     this.pointer = Some(event.position);
                     this.hot = ring::direction(event.position.x.into(), event.position.y.into());
@@ -473,14 +483,16 @@ impl Render for RingView {
                 } else {
                     1.
                 })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.send(Command::Navigate(Some(CategoryId::ALL[i])));
-                    }),
-                );
-            if parent.is_none() {
+                .when(self.page != Page::Search, |d| {
+                    d.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.send(Command::Navigate(Some(CategoryId::ALL[i])));
+                        }),
+                    )
+                });
+            if self.page == Page::Ring {
                 pill =
                     pill.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                         cx.stop_propagation();
@@ -491,8 +503,8 @@ impl Render for RingView {
                         }
                     }));
             }
-            root = root.child(pill);
+            layer = layer.child(pill);
         }
-        root
+        root.child(layer)
     }
 }

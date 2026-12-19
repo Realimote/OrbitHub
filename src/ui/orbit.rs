@@ -84,10 +84,9 @@ pub fn track(
             arc(window, radius, 0., TAU, 1.5, c.muted, 72);
             if let Some(a) = sweep {
                 let inner = radius - ring::SWEEP_INSET;
-                arc(window, inner, 0., TAU, 1., c.muted, 40);
-                arc(window, inner, a - 0.22, 0.28, 6., c.accent, 34);
-                arc(window, inner, a - 0.22, 0.16, 2., c.accent, 106);
-                arc(window, inner, a - 0.06, 0.12, 3., c.accent, 230);
+                // One uniformly lit segment; its centre also drives the pill lights.
+                let length = 0.42;
+                arc(window, inner, a - length / 2., length, 3., c.accent, 230);
             }
             for (i, light) in lights.into_iter().enumerate() {
                 if light <= 0. {
@@ -143,6 +142,13 @@ pub fn track(
     )
     .absolute()
     .size(px(MID * 2.))
+}
+
+pub fn category_icon(category: &data_logic::config::Category, fallback: usize) -> usize {
+    data_logic::config::CategoryId::ALL
+        .iter()
+        .position(|id| Some(id.default_icon()) == category.icon.name.as_deref())
+        .unwrap_or(fallback)
 }
 
 /// Six 20-unit line glyphs, with the same stroke and optical centre.
