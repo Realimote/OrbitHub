@@ -26,7 +26,8 @@ pub enum Command {
         confirmed: bool,
     },
     Deactivated,
-    Escape,
+    /// A category enters its page. None backs out one level.
+    Navigate(Option<data_logic::config::CategoryId>),
     /// Windows accepted only part of a Start-mask batch. The key passed through.
     StartMaskFailed {
         kind: TriggerKind,
@@ -47,6 +48,7 @@ pub enum Command {
         /// Short reason recorded in the stderr trace.
         reason: &'static str,
     },
+    ConfigChanged,
     Settings,
     /// Exit the process.
     Quit,

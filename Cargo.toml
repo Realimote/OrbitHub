@@ -50,6 +50,8 @@ name = "OrbitHub"
 path = "src/main.rs"
 
 [dependencies]
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
 data-logic = { path = "src/backend/data-logic" }
 platform-logic = { path = "src/backend/platform-logic" }
 provider-logic = { path = "src/backend/provider-logic" }

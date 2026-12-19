@@ -1,4 +1,4 @@
-//! Tray icon + `Alt+Space` fallback, on their own thread.
+//! Tray icon and configurable global shortcuts, on their own thread.
 //!
 //! The tray is the always-available degradation path required by AGENTS.md §3:
 //! the user can always show the launcher or quit from it, even when the
@@ -32,7 +32,7 @@ use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_NOREPEAT, VK_SPACE,
+    RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_NOREPEAT,
 };
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD,
@@ -50,13 +50,21 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::command::{Command, TriggerKind};
 use super::error::{PlatformError, PlatformResult};
 use super::interop;
+use data_logic::config::{
+    hotkey::{Action, Combo},
+    Config,
+};
 
-/// Control messages for the tray thread, sent from the GPUI thread.
+/// Control messages from GPUI and the configuration worker.
 pub enum TrayControl {
     /// Show a balloon notification (used for visible focus failures, A-005).
     Toast {
         title: String,
         body: String,
+    },
+    ConfigChanged {
+        config: Arc<Config>,
+        recovered: bool,
     },
     Ready,
     Shown,
@@ -74,16 +82,16 @@ struct TrayContext {
 
 thread_local! {
     static POLICY: RefCell<Option<Policy>> = const { RefCell::new(None) };
-    static ALT_REGISTERED: Cell<bool> = const { Cell::new(false) };
+    static REGISTERED: Cell<[Option<Combo>; 4]> = const { Cell::new([None; 4]) };
     static TAKEOVER: RefCell<Option<Takeover>> = const { RefCell::new(None) };
     static CONTEXT: RefCell<Option<TrayContext>> = const { RefCell::new(None) };
 }
 
 /// Read-only diagnostic for the settings summary. Only the tray writes it.
-static ALT_CONFLICT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static CONFLICTS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-pub fn alt_conflict() -> bool {
-    ALT_CONFLICT.load(std::sync::atomic::Ordering::Relaxed)
+pub fn conflicts() -> u8 {
+    CONFLICTS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Start the tray thread. It can register Alt+Space and retry the icon
@@ -128,21 +136,24 @@ fn run(
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let mut policy = Policy::new(hwnd, shared.clone());
     policy.enabled = runtime::PROBE && std::env::args_os().skip(1).any(|arg| arg == "--game-mode");
-    eprintln!("gpui-window: game_mode={} custom_games=0", policy.enabled);
+    diagnostic!("gpui-window: game_mode={} custom_games=0", policy.enabled);
     policy.reconnect();
     POLICY.with(|slot| slot.replace(Some(policy)));
     refresh_policy(hwnd, true);
-    set_alt_space(hwnd, !shared.blocked(TriggerKind::AltSpace));
+    set_hotkeys(hwnd, !shared.blocked(TriggerKind::AltSpace));
     match Takeover::start(shared, commands.clone()) {
         Ok(state) => TAKEOVER.with(|slot| slot.replace(Some(state))),
         Err(err) => {
-            eprintln!("gpui-window: session unavailable, takeover disabled: {err}");
+            diagnostic!(
+                warn,
+                "gpui-window: session unavailable, takeover disabled: {err}"
+            );
             None
         }
     };
     // SAFETY: this top-level HWND remains valid until pump cleanup.
     if let Err(err) = unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) } {
-        eprintln!("gpui-window: unlock notifications unavailable: {err}");
+        diagnostic!(warn, "gpui-window: unlock notifications unavailable: {err}");
     }
     let _ = ready.send(Ok(()));
     pump(hwnd);
@@ -247,54 +258,110 @@ fn init(
     Ok(hwnd)
 }
 
-fn set_alt_space(hwnd: HWND, enabled: bool) {
-    let enabled = enabled && runtime::alt_space();
-    if ALT_REGISTERED.with(Cell::get) == enabled {
-        return;
-    }
-    if !enabled {
-        // SAFETY: this tray thread owns the registration. The dispatch guard
-        // still ignores queued hotkeys if Windows fails to release it.
-        if let Err(err) = unsafe { UnregisterHotKey(Some(hwnd), HOTKEY_ID) } {
-            eprintln!("gpui-window: Alt+Space release failed ({err})");
-            return;
-        }
-        ALT_REGISTERED.with(|flag| flag.set(false));
-        eprintln!(
-            "gpui-window: alt_space=unregistered t_ms={}",
-            super::elapsed_ms()
-        );
-        return;
-    }
-    // SAFETY: registering a hotkey on the window owned by this thread.
-    let hotkey = unsafe {
-        RegisterHotKey(
-            Some(hwnd),
-            HOTKEY_ID,
-            MOD_ALT | MOD_NOREPEAT,
-            u32::from(VK_SPACE.0),
-        )
-    };
-    ALT_CONFLICT.store(hotkey.is_err(), std::sync::atomic::Ordering::Relaxed);
-    if let Err(err) = hotkey {
-        eprintln!(
-            "gpui-window: Alt+Space unavailable ({err}); tray fallback only t_ms={}",
-            super::elapsed_ms()
-        );
-        show_toast(hwnd, label("conflict"), label("fallback"), true);
+fn blocked() -> bool {
+    POLICY.with(|slot| {
+        slot.try_borrow().map_or(true, |p| {
+            p.as_ref()
+                .is_some_and(|p| p.shared.blocked(TriggerKind::AltSpace))
+        })
+    })
+}
+
+fn set_hotkeys(hwnd: HWND, enabled: bool) {
+    let keys = runtime::hotkeys();
+    let desired = if enabled {
+        Action::ALL.map(|a| a.binding(&keys).0.and_then(Combo::parse))
     } else {
-        ALT_REGISTERED.with(|flag| flag.set(true));
-        eprintln!(
-            "gpui-window: alt_space=registered t_ms={}",
-            super::elapsed_ms()
-        );
+        [None; 4]
+    };
+    let mut active = REGISTERED.get();
+    let mut failures = 0u8;
+    // Release changed keys first so two actions can exchange bindings.
+    for (i, slot) in active.iter_mut().enumerate() {
+        if slot.is_some() && *slot != desired[i] {
+            // SAFETY: this thread owns the tray window and IDs.
+            if unsafe { UnregisterHotKey(Some(hwnd), HOTKEY_ID + i as i32) }.is_err() {
+                diagnostic!(warn, "gpui-window: hotkey release failed action={i}");
+                failures |= 1 << i;
+            } else {
+                *slot = None;
+            }
+        }
+    }
+    for (i, wanted) in desired.into_iter().enumerate() {
+        let Some(combo) = wanted else { continue };
+        if active[i].is_some() {
+            continue;
+        }
+        // SAFETY: register on this thread's hidden window.
+        match unsafe {
+            RegisterHotKey(
+                Some(hwnd),
+                HOTKEY_ID + i as i32,
+                HOT_KEY_MODIFIERS(combo.modifiers) | MOD_NOREPEAT,
+                combo.key,
+            )
+        } {
+            Ok(()) => {
+                active[i] = Some(combo);
+                diagnostic!("gpui-window: registered action={i}");
+            }
+            Err(err) => {
+                failures |= 1 << i;
+                diagnostic!(warn, "gpui-window: unavailable action={i} ({err})");
+            }
+        }
+    }
+    REGISTERED.set(active);
+    let old = CONFLICTS.swap(failures, std::sync::atomic::Ordering::Relaxed);
+    if failures != old {
+        if failures != 0 {
+            show_toast(hwnd, label("conflict"), label("alternatives"), true);
+        }
+        send_command(Command::ConfigChanged);
+    }
+}
+
+fn dispatch_hotkey(hwnd: HWND, id: i32, message: LPARAM) {
+    let Some(i) = id
+        .checked_sub(HOTKEY_ID)
+        .and_then(|n| usize::try_from(n).ok())
+    else {
+        return;
+    };
+    let Some(&action) = Action::ALL.get(i) else {
+        return;
+    };
+    let Some(combo) = REGISTERED.get()[i] else {
+        return;
+    };
+    // Ignore queued messages from a previous registration or failed release.
+    if blocked() || conflicts() & (1 << i) != 0 || !combo.matches_message(message.0 as u32) {
+        return;
+    }
+    match action {
+        Action::Main => send_trigger(if combo == Combo::ALT_SPACE {
+            TriggerKind::AltSpace
+        } else {
+            TriggerKind::MainCombo
+        }),
+        Action::Search => send_trigger(TriggerKind::SearchCombo),
+        Action::Settings => send_command(Command::Settings),
+        Action::Pause => {
+            // Leaving crash/ESC safe mode requires the explicit tray action.
+            if TAKEOVER.with(|slot| slot.borrow().as_ref().is_some_and(Takeover::safe_mode)) {
+                show_toast(hwnd, label("app"), label("safe"), true);
+            } else {
+                apply_takeover(hwnd, true);
+            }
+        }
     }
 }
 
 fn refresh_policy(hwnd: HWND, force: bool) {
     let changed = POLICY.with(|slot| slot.try_borrow_mut().ok()?.as_mut()?.refresh(force));
     if let Some(active) = changed {
-        set_alt_space(hwnd, !active);
+        set_hotkeys(hwnd, !active);
     }
 }
 
@@ -319,7 +386,7 @@ fn change_game_mode(hwnd: HWND, action: usize) {
             } else {
                 policy.enabled = !policy.enabled;
             }
-            eprintln!(
+            diagnostic!(
                 "gpui-window: game_mode={} custom_games={}",
                 policy.enabled,
                 policy.games.len()
@@ -345,7 +412,7 @@ fn pump(hwnd: HWND) {
         }
     }
 
-    set_alt_space(hwnd, false);
+    set_hotkeys(hwnd, false);
     // SAFETY: removing our own icon and destroying our own window.
     unsafe {
         let _ = WTSUnRegisterSessionNotification(hwnd);
@@ -364,7 +431,10 @@ fn show_toast(hwnd: HWND, title: &str, body: &str, warning: bool) {
     data.dwInfoFlags = if warning { NIIF_WARNING } else { NIIF_INFO };
     // SAFETY: `data` is fully initialised and `hWnd` identifies our icon.
     if !(unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) }).as_bool() {
-        eprintln!("gpui-window: toast could not be shown: {title} / {body}");
+        diagnostic!(
+            warn,
+            "gpui-window: toast could not be shown: {title} / {body}"
+        );
     }
 }
 
@@ -392,7 +462,10 @@ fn refresh_icon(hwnd: HWND) {
     CONTEXT.with(|cell| {
         if let Some(context) = cell.borrow().as_ref() {
             if !registered && context.icon_retry_at.get().is_none() {
-                eprintln!("gpui-window: tray icon unavailable, waiting for Explorer");
+                diagnostic!(
+                    warn,
+                    "gpui-window: tray icon unavailable, waiting for Explorer"
+                );
             }
             context
                 .icon_retry_at
@@ -502,7 +575,7 @@ unsafe fn show_menu(hwnd: HWND) {
     // Avoid recording our invisible menu owner as the launcher's return target.
     if interop::foreground_window() == Some(hwnd) {
         if let Err(reason) = interop::return_target(hwnd, previous) {
-            eprintln!("gpui-window: tray_menu_restore_skipped={reason:?}");
+            diagnostic!("gpui-window: tray_menu_restore_skipped={reason:?}");
         }
     }
     let picked = usize::try_from(picked.0).unwrap_or(0);
@@ -600,14 +673,14 @@ unsafe extern "system" fn tray_window_proc(
             LRESULT(0)
         }
         WM_QUERYENDSESSION => {
-            eprintln!(
+            diagnostic!(
                 "gpui-window: session=query_end logoff={}",
                 lparam.0 as u32 & ENDSESSION_LOGOFF != 0
             );
             LRESULT(1)
         }
         WM_ENDSESSION => {
-            eprintln!(
+            diagnostic!(
                 "gpui-window: session=end confirmed={} logoff={}",
                 wparam.0 != 0,
                 lparam.0 as u32 & ENDSESSION_LOGOFF != 0
@@ -643,15 +716,7 @@ unsafe extern "system" fn tray_window_proc(
         WM_HOTKEY => {
             let id = i32::try_from(wparam.0).unwrap_or(0);
             refresh_policy(hwnd, true);
-            let blocked = POLICY.with(|slot| {
-                slot.try_borrow().map_or(true, |p| {
-                    p.as_ref()
-                        .is_some_and(|p| p.shared.blocked(TriggerKind::AltSpace))
-                })
-            });
-            if id == HOTKEY_ID && !blocked {
-                send_trigger(TriggerKind::AltSpace);
-            }
+            dispatch_hotkey(hwnd, id, lparam);
             LRESULT(0)
         }
         WM_COMMAND => {
@@ -701,6 +766,26 @@ fn drain_control(hwnd: HWND) {
                     TrayControl::Toast { title, body } => {
                         show_toast(hwnd, &title, &body, false);
                     }
+                    TrayControl::ConfigChanged { config, recovered } => {
+                        let old = runtime::triggers();
+                        runtime::publish(config, recovered);
+                        if recovered {
+                            diagnostic!(warn, "config reload rejected");
+                            show_toast(hwnd, label("app"), label("recovered"), true);
+                        } else {
+                            diagnostic!("config-changed");
+                            if old != runtime::triggers() {
+                                TAKEOVER.with(|slot| {
+                                    if let Some(t) = slot.borrow_mut().as_mut() {
+                                        t.stop_worker();
+                                    }
+                                });
+                                apply_takeover(hwnd, false);
+                            }
+                            set_hotkeys(hwnd, !blocked());
+                        }
+                        send_command(Command::ConfigChanged);
+                    }
                     TrayControl::Ready => {
                         apply_takeover(hwnd, false);
                         context.idle.borrow_mut().hidden(interop::now_ms());
@@ -717,14 +802,14 @@ fn drain_control(hwnd: HWND) {
             if idle.due(now) {
                 match interop::working_set() {
                     Ok(bytes) => {
-                        eprintln!("gpui-window: idle_rss_bytes={bytes}");
+                        diagnostic!("gpui-window: idle_rss_bytes={bytes}");
                         if let Some(median) = idle.sample(now, bytes) {
-                            eprintln!("gpui-window: idle_rss_median_bytes={median}");
+                            diagnostic!("gpui-window: idle_rss_median_bytes={median}");
                         }
                     }
                     Err(err) => {
                         idle.shown();
-                        eprintln!("gpui-window: RSS unavailable: {err}");
+                        diagnostic!(warn, "gpui-window: RSS unavailable: {err}");
                     }
                 }
             }

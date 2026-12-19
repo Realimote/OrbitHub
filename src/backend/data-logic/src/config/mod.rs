@@ -13,6 +13,7 @@
 //! - `error`: [`ConfigError`].
 
 pub mod error;
+pub mod hotkey;
 pub mod lifecycle;
 pub mod schema;
 pub mod validate;

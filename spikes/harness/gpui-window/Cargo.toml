@@ -16,6 +16,7 @@ platform-logic = { path = "../../../src/backend/platform-logic" }
 # Only needed on Windows; keeping these behind the target avoids pulling the
 # whole GPUI/Windows stack into the Linux workspace build (A-004/A-007).
 [target.'cfg(windows)'.dependencies]
+data-logic = { path = "../../../src/backend/data-logic" }
 # GPUI RenderImage takes image::Frame. Decode only ICO/PNG for the explicit sample.
 image = { version = "0.25", default-features = false, features = ["ico", "png"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }

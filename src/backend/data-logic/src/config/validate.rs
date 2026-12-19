@@ -107,6 +107,8 @@ pub enum IssueCode {
     LimitsOutOfRange,
     /// A hotkey combo string is empty.
     EmptyHotkey,
+    /// Invalid combination or duplicate action binding.
+    InvalidHotkey,
     /// `terminal.cwd` is empty.
     EmptyTerminalCwd,
     /// The last-good config was used after the primary file failed.
@@ -639,34 +641,21 @@ fn validate_settings(
         );
     }
 
-    let hotkeys: [(&Option<String>, &str); 5] = [
-        (
-            &settings.hotkeys.open_main_fallback,
-            "settings.hotkeys.openMainFallback",
-        ),
-        (
-            &settings.hotkeys.open_search_fallback,
-            "settings.hotkeys.openSearchFallback",
-        ),
-        (&settings.hotkeys.toggle_list, "settings.hotkeys.toggleList"),
-        (
-            &settings.hotkeys.open_settings,
-            "settings.hotkeys.openSettings",
-        ),
-        (
-            &settings.hotkeys.pause_takeover,
-            "settings.hotkeys.pauseTakeover",
-        ),
-    ];
-    for (combo, path) in hotkeys {
-        if let Some(combo) = combo {
-            if combo.trim().is_empty() {
-                report.error(
-                    IssueCode::EmptyHotkey,
-                    path,
-                    "hotkey combos must be null or a non-empty combo string",
-                );
+    use super::hotkey::{Action, Combo};
+    let mut seen = Vec::new();
+    for action in Action::ALL {
+        let (text, path) = action.binding(&settings.hotkeys);
+        let Some(text) = text else { continue };
+        match Combo::parse(text) {
+            Some(combo) if !seen.contains(&combo) => seen.push(combo),
+            _ if text.trim().is_empty() => {
+                report.error(IssueCode::EmptyHotkey, path, "empty combination")
             }
+            _ => report.error(
+                IssueCode::InvalidHotkey,
+                path,
+                "invalid or duplicate combination",
+            ),
         }
     }
 

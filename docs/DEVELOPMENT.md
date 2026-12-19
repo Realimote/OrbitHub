@@ -1,6 +1,6 @@
 # 项目开发流程
 
-> 2026-12-18 按 Q-009 完成 [Phase 1b 交接](PHASE-1-CLOSEOUT.md)，当前进行 Phase 2。[正式程序首版手测](PHASE-2-SMOKE.md)待 Windows 11 24H2 验证。
+> 2026-12-18 开始 [Phase 3A 星环视觉与交互原型](PHASE-3A-SMOKE.md)。[Phase 2 回传记录与补验](PHASE-2-SMOKE.md)继续独立跟踪。
 > 本文是 Orbit Hub 的日常开发手册。产品决策以 [`../DECISIONS.md`](../DECISIONS.md) 为准。
 
 ---
@@ -22,7 +22,7 @@
 - **Phase 1a — Linux spike 准备：完成（2026-11-22）。** `spikes/` 工作区三个纯逻辑 crate + 217 hermetic 单测，现已迁入根工作区。
 - **开发方式（A-004，2026-11-22 修订）：全部开发在 Linux**，用 `cargo-xwin` 交叉编译 / CI `windows-latest` 出 Windows 包；Windows 11 24H2 只作运行时/手测靶机（零工具链）。
 - **Phase 1b 已结案。** 选定 Rust + GPUI（A-007）。维护者已确认资源管理器只打开一次并显示结果。
-- **Phase 2 进行中。** 正式工程已建立。未验证的原生行为单独跟踪。
+- **Phase 3A 进行中。** 正式工程已接入星环原型。Phase 2 继续补验 CI、原生行为和性能。
 
 ---
 
@@ -39,10 +39,12 @@
 ### Phase 2 — 脚手架
 
 - 首版已将三个纯逻辑 crate 迁入 `src/backend/`。根工作区构建 `OrbitHub.exe`，与探针共享原生控制器。已接入启动配置和备份、双语、主题、托盘、单实例、会话保护与六胶囊空壳。
-- 接下来验证正式程序的唤起、焦点与安全恢复，补齐配置热重载、`config-changed` 事件、快捷键配置和本地滚动日志。设置窗暂时只读，搜索仅占位。
+- 已接入配置热重载、`config-changed` 事件、快捷键配置和本地滚动日志。配置版回传 10/10 次获焦，已观察拒绝无效配置与后续有效变更。设置窗暂时只读，搜索仅占位。
 - 退出前要求 Windows CI 通过，在 24H2 验证配置读写和热键显示空壳，并记录[交接表](PHASE-1-CLOSEOUT.md)中的本阶段回归和性能。
 
 ### Phase 3 — 按用户操作分批开发
+
+首批先做 3A，核对[四态设计稿](assets/ring-phase3a.svg)、指向反馈、子环、键鼠回退和搜索预览。24H2 复核后迭代，再接入条目编辑与启动。
 
 | 批次 | 一次跑通的操作 | 一起验证的功能 |
 |---|---|---|
@@ -210,7 +212,7 @@ python3 scripts/build-linux.py
 python3 scripts/package-smoke.py
 ```
 
-[手测包](PHASE-2-SMOKE.md)位于 `target/OrbitHub-Phase2-x64.zip`。需要单独回归旧探针时再运行以下命令，三步使用同一 CARGO_TARGET_DIR。
+[手测包](PHASE-3A-SMOKE.md)位于 `target/OrbitHub-Phase3A-x64.zip`。需要单独回归旧探针时再运行以下命令，三步使用同一 CARGO_TARGET_DIR。
 
 ```bash
 python3 spikes/harness/gpui-window/build-linux.py

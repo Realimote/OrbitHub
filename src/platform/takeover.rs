@@ -39,7 +39,7 @@ impl Takeover {
         let files = Files::open(root, boot_ms)?;
         let (guard, report) =
             SessionGuard::start(files, SessionIdentity::new(pid, session, boot_ms), esc)?;
-        eprintln!(
+        diagnostic!(
             "gpui-window: startup takeover={:?} previous_clean={} had_lock={} abnormal={} consecutive_abnormal={} esc_held={} pid={pid}",
             report.takeover, report.clean_exit_found, report.had_lock, report.abnormal_exit_detected,
             report.consecutive_abnormal_exits, report.esc_held
@@ -56,6 +56,10 @@ impl Takeover {
         self.worker.is_some()
     }
 
+    pub fn safe_mode(&self) -> bool {
+        self.guard.takeover().is_safe_mode()
+    }
+
     /// Only a deliberate menu action may leave safe mode.
     pub fn apply(&mut self, toggle: bool) -> Option<&'static str> {
         if crate::runtime::triggers() == (false, false) {
@@ -65,22 +69,22 @@ impl Takeover {
             if let Some(worker) = self.worker.take() {
                 self.guard.pause();
                 worker.stop();
-                eprintln!("gpui-window: takeover paused");
+                diagnostic!("gpui-window: takeover paused");
                 return Some(label("paused"));
             }
             self.guard.enable_takeover();
         }
         if !self.guard.is_takeover_enabled() {
-            return Some(label("safe"));
+            return self.safe_mode().then(|| label("safe"));
         }
         if self.worker.is_none() {
             match hook::spawn(self.shared.clone(), self.commands.clone()) {
                 Ok(worker) => {
                     self.worker = Some(worker);
-                    eprintln!("gpui-window: takeover enabled");
+                    diagnostic!("gpui-window: takeover enabled");
                 }
                 Err(err) => {
-                    eprintln!("gpui-window: hook unavailable: {err}");
+                    diagnostic!(warn, "gpui-window: hook unavailable: {err}");
                     return Some(label("fallback"));
                 }
             }
@@ -94,13 +98,16 @@ impl Takeover {
         }
     }
 
-    pub fn finish(mut self) {
+    pub fn stop_worker(&mut self) {
         if let Some(worker) = self.worker.take() {
             worker.stop();
         }
+    }
+    pub fn finish(mut self) {
+        self.stop_worker();
         match self.guard.end_clean() {
-            Ok(()) => eprintln!("gpui-window: clean exit"),
-            Err(err) => eprintln!("gpui-window: clean exit failed: {err}"),
+            Ok(()) => diagnostic!("gpui-window: clean exit"),
+            Err(err) => diagnostic!(warn, "gpui-window: clean exit failed: {err}"),
         }
     }
 }

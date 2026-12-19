@@ -14,7 +14,8 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND,
 };
 use windows::Win32::Graphics::Gdi::{
     CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint,
@@ -30,8 +31,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
     IsWindow, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
-    HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WS_EX_APPWINDOW,
-    WS_EX_TOOLWINDOW,
+    GWL_STYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SW_HIDE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_THICKFRAME,
 };
 
 use crate::layout::{self, PhysicalRect};
@@ -156,18 +157,35 @@ pub fn window_hwnd(window: &Window) -> PlatformResult<HWND> {
     }
 }
 
-/// Apply the launcher window styles that GPUI 0.2.2 does not expose:
-/// `WS_EX_TOOLWINDOW` (skip taskbar), `HWND_TOPMOST`, and no DWM rounded corners.
-///
-/// `WindowKind::PopUp` already asks GPUI for `WS_EX_TOOLWINDOW` and a borderless
-/// (`WS_OVERLAPPED`, decoration-less) window; this wrapper enforces it and adds
-/// the parts GPUI has no API for. Failure to remove rounded corners is cosmetic
-/// and therefore best-effort; the other two are hard requirements.
+/// Windows may give GPUI's zero-style overlapped window a caption.
+/// Remove it while hidden, then recalculate the full client area without
+/// changing activation or the rectangular input region.
 pub fn apply_launcher_styles(hwnd: HWND) -> PlatformResult<()> {
     ensure_tool_window(hwnd)?;
+    // SAFETY: GPUI owns this newly created launcher on the calling thread.
+    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
+    let frameless = style & !(WS_CAPTION.0 | WS_THICKFRAME.0);
+    if style != frameless {
+        // SAFETY: same HWND. The previous style is known to be nonzero.
+        if unsafe { SetWindowLongPtrW(hwnd, GWL_STYLE, frameless as isize) } == 0 {
+            return Err(PlatformError::False {
+                call: "SetWindowLongPtrW(GWL_STYLE)",
+            });
+        }
+    }
     set_topmost(hwnd)?;
-    // Cosmetic only: a rounded DWM frame around a transparent ring window.
     remove_round_corners(hwnd);
+    // SAFETY: DWM copies the 32-bit COLORREF during the call.
+    if let Err(err) = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            (&DWMWA_COLOR_NONE as *const u32).cast(),
+            size_of::<u32>() as u32,
+        )
+    } {
+        diagnostic!(warn, "launcher: DWM border suppression unavailable: {err}");
+    }
     Ok(())
 }
 
@@ -206,7 +224,7 @@ pub fn set_topmost(hwnd: HWND) -> PlatformResult<()> {
             0,
             0,
             0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         )
     })
 }
@@ -225,7 +243,7 @@ pub fn remove_round_corners(hwnd: HWND) {
         )
     };
     if let Err(err) = result {
-        eprintln!("gpui-window: DWM no-round-corners unavailable: {err}");
+        diagnostic!(warn, "gpui-window: DWM no-round-corners unavailable: {err}");
     }
 }
 
@@ -265,7 +283,7 @@ pub fn retry_focus(hwnd: HWND, previous: Option<HWND>, id: u64) -> bool {
     let now = foreground_window();
     let target = crate::activation::retry_target(previous, now, hwnd);
     if now.is_some() && now != previous && now != Some(hwnd) {
-        eprintln!("gpui-window: id={id} focus_retry skipped=foreground_changed");
+        diagnostic!("gpui-window: id={id} focus_retry skipped=foreground_changed");
         return false;
     }
     // SAFETY: a disappeared foreground window yields thread id zero.
@@ -290,7 +308,7 @@ pub fn retry_focus(hwnd: HWND, previous: Option<HWND>, id: u64) -> bool {
         let detached = !attached || AttachThreadInput(current, foreground, false).as_bool();
         (status, error, accepted, detached)
     };
-    eprintln!("gpui-window: id={id} focus_retry attach={status} error={error} accepted={accepted} detached={detached}");
+    diagnostic!(warn,"gpui-window: id={id} focus_retry attach={status} error={error} accepted={accepted} detached={detached}");
     detached
 }
 
@@ -478,5 +496,25 @@ fn key_input(virtual_key: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
                 dwExtraInfo: 0,
             },
         },
+    }
+}
+
+/// Read the desktop animation preference once per opening, conservatively
+/// disabling animation if Windows cannot report it.
+pub fn client_animations() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
+    };
+    let mut enabled = BOOL::default();
+    // SAFETY: GETCLIENTAREAANIMATION writes one BOOL into this live stack slot.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(std::ptr::from_mut(&mut enabled).cast()),
+            Default::default(),
+        )
+        .is_ok()
+            && enabled.as_bool()
     }
 }

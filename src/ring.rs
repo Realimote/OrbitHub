@@ -1,0 +1,270 @@
+//! Geometry and navigation shared by the GPUI ring and Linux tests.
+use crate::layout::{CAPSULE_COUNT, RING_DIAMETER_LOGICAL, RING_RADIUS_RATIO};
+use data_logic::config::{Category, CategoryId};
+use std::f32::consts::TAU;
+
+pub const MID: f32 = RING_DIAMETER_LOGICAL / 2.;
+pub const RADIUS: f32 = RING_DIAMETER_LOGICAL * RING_RADIUS_RATIO;
+pub const INNER: f32 = 72.;
+pub const LIMIT: usize = 8;
+
+const HALF_LIGHT: f32 = 0.5;
+const DIM_SECONDS: f32 = 0.10;
+const HOLD_SECONDS: f32 = 0.08;
+const FADE_SECONDS: f32 = 0.20;
+pub const RELEASE_SECONDS: f32 = DIM_SECONDS + HOLD_SECONDS + FADE_SECONDS;
+pub const SWEEP_INSET: f32 = 9.;
+
+#[derive(Clone, Copy, Default)]
+pub struct Pill {
+    pub expansion: f32,
+    // Independent of expansion so a fading pill can collapse immediately.
+    light: f32,
+    hold: f32,
+}
+
+impl Pill {
+    pub fn advance(&mut self, focused: bool, dt: f32) {
+        let step = dt / 0.14;
+        if focused {
+            self.expansion = (self.expansion + step).min(1.);
+            self.light = (self.light + step).min(1.);
+            self.hold = if self.light >= HALF_LIGHT {
+                HOLD_SECONDS
+            } else {
+                0.
+            };
+            return;
+        }
+        self.expansion = (self.expansion - step).max(0.);
+        // Consume elapsed time across all three stages, even on slow frames.
+        let to_half = (self.light - HALF_LIGHT).max(0.) * DIM_SECONDS / (1. - HALF_LIGHT);
+        if dt < to_half {
+            self.light -= dt * (1. - HALF_LIGHT) / DIM_SECONDS;
+            return;
+        }
+        let after_half = dt - to_half;
+        let fade = (after_half - self.hold).max(0.);
+        self.hold = (self.hold - after_half).max(0.);
+        self.light = (self.light.min(HALF_LIGHT) - fade * HALF_LIGHT / FADE_SECONDS).max(0.);
+    }
+
+    pub fn brightness(self, slot: usize, sweep: Option<f32>) -> f32 {
+        let Some(a) = sweep else { return self.light };
+        // A cosine lobe spans the sector on either side of the moving light.
+        let distance = (angle(slot) - a).cos().clamp(-1., 1.).acos();
+        let phase = (distance * 3.).min(std::f32::consts::PI);
+        self.light.max(HALF_LIGHT * (1. + phase.cos()) / 2.)
+    }
+}
+
+pub fn pill_size(slot: usize, expansion: f32) -> (f32, f32) {
+    let width = if slot == 2 { 155. } else { 142. };
+    (width, 42. + 14. * expansion)
+}
+
+pub fn angle(slot: usize) -> f32 {
+    TAU * (slot as f32 / CAPSULE_COUNT as f32 - 0.25)
+}
+
+/// A direction highlights a category but never acts as a click target.
+pub fn direction(x: f32, y: f32) -> Option<usize> {
+    let (x, y) = (x - MID, y - MID);
+    if !(crate::layout::CAPSULE_DIAMETER_LOGICAL / 2.0..=MID).contains(&x.hypot(y)) {
+        return None;
+    }
+    let turns = (y.atan2(x) / TAU + 0.25).rem_euclid(1.);
+    Some((turns * CAPSULE_COUNT as f32).round() as usize % CAPSULE_COUNT)
+}
+
+pub fn step(current: Option<usize>, count: usize, forward: bool) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    Some(match (current, forward) {
+        (None, true) => 0,
+        (None, false) => count - 1,
+        (Some(i), true) => (i + 1) % count,
+        (Some(i), false) => (i + count - 1) % count,
+    })
+}
+
+/// Slots stay fixed for short lists. For long lists the item at the parent
+/// angle advances with the wheel. Hovering alone must never rotate the menu.
+#[derive(Default)]
+pub struct Children {
+    pub selected: usize,
+    pub offset: usize,
+}
+
+impl Children {
+    pub fn advance(&mut self, count: usize, forward: bool, wheel: bool) {
+        if wheel && count <= LIMIT {
+            return;
+        }
+        self.selected = step(Some(self.selected), count, forward).unwrap_or_default();
+        if count > LIMIT {
+            self.offset = self.selected;
+        }
+    }
+
+    pub fn slots(
+        &self,
+        parent: usize,
+        count: usize,
+    ) -> impl Iterator<Item = (usize, f32, f32)> + '_ {
+        let n = count.min(LIMIT);
+        (0..n).map(move |i| {
+            let a = angle(parent) + TAU * i as f32 / n as f32;
+            (
+                (self.offset + i) % count,
+                MID + INNER * a.cos(),
+                MID + INNER * a.sin(),
+            )
+        })
+    }
+}
+
+pub fn entries(category: &Category) -> Vec<&str> {
+    if category.id == CategoryId::Settings {
+        return vec![
+            crate::labels::label("windowsSettings"),
+            crate::labels::label("title"),
+        ];
+    }
+    category
+        .items
+        .iter()
+        .filter(|item| item.enabled())
+        .filter_map(|item| item.name())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::capsule_centers;
+
+    #[test]
+    fn release_holds_half_light_while_the_hint_collapses() {
+        let mut pill = Pill::default();
+        pill.advance(true, 0.14);
+        assert_eq!(pill.brightness(0, Some(angle(0))), 1.);
+        let mut slow = pill;
+        pill.advance(false, 0.11);
+        assert_eq!(pill.brightness(0, None), HALF_LIGHT);
+        pill.advance(false, 0.05);
+        assert_eq!(pill.expansion, 0.);
+        assert_eq!(pill.brightness(0, None), HALF_LIGHT);
+        pill.advance(false, 0.1);
+        slow.advance(false, 0.26);
+        assert!((pill.light - slow.light).abs() < 1e-5);
+        assert!(pill.light > 0. && pill.light < HALF_LIGHT);
+        pill.advance(true, 0.02);
+        assert!(pill.light > slow.light && pill.light < 1.);
+        pill.advance(false, 1.);
+        assert_eq!(pill.light, 0.);
+    }
+
+    #[test]
+    fn switching_targets_does_not_transfer_the_previous_hint() {
+        let mut old = Pill::default();
+        let mut new = Pill::default();
+        old.advance(true, 1.);
+        old.advance(false, 0.14);
+        new.advance(true, 0.14);
+        assert_eq!(old.expansion, 0.);
+        assert_eq!(old.light, HALF_LIGHT);
+        assert_eq!(new.expansion, 1.);
+        assert_eq!(new.light, 1.);
+        old.advance(false, 1.);
+        assert_eq!(old.light, 0.);
+        new.advance(false, RELEASE_SECONDS);
+        assert!(new.light < 1e-5);
+    }
+
+    #[test]
+    fn sweep_wraps_without_selecting_or_expanding() {
+        let pill = Pill::default();
+        for i in 0..CAPSULE_COUNT {
+            let a = angle(i);
+            assert!((pill.brightness(i, Some(a + TAU)) - HALF_LIGHT).abs() < 1e-5);
+            assert!(pill.brightness(i, Some(angle(i + 1))) < 1e-5);
+            assert!((pill.brightness(i, Some(a + TAU / 12.)) - 0.25).abs() < 1e-5);
+            assert_eq!(pill.brightness(i, None), 0.);
+            assert_eq!(pill.expansion, 0.);
+        }
+    }
+
+    #[test]
+    fn directions_and_expanded_pills_fit_window() {
+        assert_eq!(direction(MID, MID), None);
+        assert_eq!(direction(0., 0.), None);
+        for (i, (x, y)) in capsule_centers(MID * 2., RING_RADIUS_RATIO)
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(direction(x, y), Some(i));
+            let (width, height) = pill_size(i, 1.);
+            assert_eq!(width, pill_size(i, 0.).0);
+            assert_eq!(height, 56.);
+            assert!((x - MID).abs() + width / 2. < MID && (y - MID).abs() + height / 2. + 2. < MID);
+        }
+    }
+
+    #[test]
+    fn child_buttons_clear_each_other_and_dimmed_parents() {
+        for parent in 0..6 {
+            for count in 1..=8 {
+                let buttons: Vec<_> = Children::default().slots(parent, count).collect();
+                for &(i, x, y) in &buttons {
+                    for &(j, a, b) in &buttons {
+                        assert!(i == j || (x - a).hypot(y - b) >= 42.);
+                    }
+                    for (a, b) in capsule_centers(MID * 2., RING_RADIUS_RATIO) {
+                        // Distance to the horizontal spine of the 168 × 56 pill.
+                        let dx = ((x - a).abs() - 56.).max(0.);
+                        assert!(dx.hypot((y - b).abs() - 2.) > 28. + 21.);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn wheel_only_rotates_long_lists_and_arrows_wrap() {
+        let mut c = Children::default();
+        assert_eq!(c.slots(1, 0).count(), 0);
+        assert_eq!(step(None, 0, true), None);
+        assert_eq!(step(None, 6, false), Some(5));
+        c.advance(8, false, true);
+        assert_eq!(c.selected, 0);
+        c.advance(8, false, false);
+        assert_eq!((c.selected, c.offset), (7, 0));
+        c.advance(9, true, true);
+        assert_eq!(
+            c.slots(0, 9).map(|s| s.0).collect::<Vec<_>>(),
+            [8, 0, 1, 2, 3, 4, 5, 6]
+        );
+        c.advance(9, true, false);
+        assert_eq!((c.selected, c.offset), (0, 0));
+    }
+
+    #[test]
+    fn settings_are_fixed_and_disabled_entries_are_hidden() {
+        assert_eq!(
+            entries(&Category::default_with(CategoryId::Settings)).len(),
+            2
+        );
+        let mut files = Category::default_with(CategoryId::Files);
+        for enabled in [true, false] {
+            files.items.push(
+                serde_json::from_value(serde_json::json!({
+                    "type":"folder","name":"Docs","id":"test","path":"C:\\Docs","enabled":enabled
+                }))
+                .unwrap(),
+            );
+        }
+        assert_eq!(entries(&files), ["Docs"]);
+    }
+}

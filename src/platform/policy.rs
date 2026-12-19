@@ -112,7 +112,10 @@ impl Policy {
             )
         };
         if events.is_invalid() {
-            eprintln!("gpui-window: foreground events unavailable, using timer");
+            diagnostic!(
+                warn,
+                "gpui-window: foreground events unavailable, using timer"
+            );
         }
         Self {
             shared,
@@ -141,7 +144,7 @@ impl Policy {
             let cookie = unsafe { shell.Advise(&sink) }.ok();
             self.shell = Some((shell, cookie));
         }
-        eprintln!(
+        diagnostic!(
             "gpui-window: start_observer={} subscribed={}",
             self.shell.is_some(),
             self.shell.as_ref().is_some_and(|(_, c)| c.is_some())
@@ -212,13 +215,13 @@ impl Policy {
         let changed = self.shared.game_active.swap(active, Ordering::AcqRel) != active;
         let host = self.shared.shell_foreground.load(Ordering::Acquire);
         if self.logged_start.replace((start, host)) != Some((start, host)) {
-            eprintln!(
+            diagnostic!(
                 "gpui-window: start_visible={start} shell_foreground={host} t_ms={}",
                 super::elapsed_ms()
             );
         }
         if passed > 0 {
-            eprintln!(
+            diagnostic!(
                 "gpui-window: native_win_presses={passed} t_ms={}",
                 super::elapsed_ms()
             );
@@ -226,13 +229,13 @@ impl Policy {
         let holding = active && !fullscreen;
         if holding != self.holding {
             self.holding = holding;
-            eprintln!(
+            diagnostic!(
                 "gpui-window: game_handoff={holding} t_ms={}",
                 super::elapsed_ms()
             );
         }
         if changed {
-            eprintln!(
+            diagnostic!(
                 "gpui-window: game_active={active} d3d={d3d} custom={full} t_ms={}",
                 super::elapsed_ms()
             );

@@ -4,6 +4,12 @@
 //! On Linux the crate is a stub: GPUI and the `windows` crate are Windows-only
 //! dependencies, so `cargo test --workspace` stays fast and green (A-004).
 
+#[cfg(windows)]
+macro_rules! diagnostic {
+    (warn, $($arg:tt)*) => {eprintln!($($arg)*)};
+    ($($arg:tt)*) => {eprintln!($($arg)*)};
+}
+
 // Shared controller tests run in the product crate.
 
 #[cfg(windows)]
@@ -33,7 +39,7 @@ mod ui;
 
 #[cfg(windows)]
 fn main() {
-    if let Err(err) = platform::run() {
+    if let Err(err) = platform::run(|_| Ok(())) {
         eprintln!("gpui-window: fatal: {err}");
         std::process::exit(1);
     }
@@ -51,9 +57,10 @@ mod runtime {
     pub fn triggers() -> (bool, bool) {
         (true, true)
     }
-    pub fn alt_space() -> bool {
-        true
+    pub fn hotkeys() -> data_logic::config::HotkeySettings {
+        Default::default()
     }
+    pub fn publish(_: std::sync::Arc<data_logic::config::Config>, _: bool) {}
     pub fn session_dir() -> Option<std::path::PathBuf> {
         std::env::var_os("LOCALAPPDATA")
             .map(|v| std::path::PathBuf::from(v).join("OrbitHub/gpui-window"))

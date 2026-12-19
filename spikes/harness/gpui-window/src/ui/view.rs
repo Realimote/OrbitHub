@@ -52,7 +52,7 @@ impl RingView {
         }
     }
 
-    pub fn set_page(&mut self, page: Page, source: &str, id: u64, streak: u64) {
+    pub fn set_page(&mut self, page: Page, source: &str, id: u64, streak: u64, _: bool) {
         self.streak = if streak == 0 {
             String::new()
         } else {
@@ -61,7 +61,7 @@ impl RingView {
         self.status = format!("{page:?}  ·  {source}  #{id}");
         self.hint = match page {
             Page::Ring => "Esc / click to close",
-            Page::Search => "Esc / Win to return to Ring",
+            Page::Search | Page::Children(_) => "Esc / Win to return to Ring",
         };
     }
 
@@ -93,7 +93,7 @@ impl Render for RingView {
             })
             .on_key_down(move |event: &KeyDownEvent, _window, _cx| {
                 if event.keystroke.key == "escape" {
-                    let _ = escape.try_send(Command::Escape);
+                    let _ = escape.try_send(Command::Navigate(None));
                 }
             });
 

@@ -3,7 +3,7 @@
 > 决策契约：[`../DECISIONS.md`](../DECISIONS.md)
 > 相关：[`ARCHITECTURE.md`](ARCHITECTURE.md) · [`UX.md`](UX.md) · [`SEARCH.md`](SEARCH.md)
 
-> [Phase 2 手测](PHASE-2-SMOKE.md)覆盖范围。首版沿用原 schema，启动时解析便携路径、校验配置、保存或读取最近有效副本。编辑后重启生效，热重载与设置编辑待接入。
+> [Phase 2 手测](PHASE-2-SMOKE.md)覆盖范围。首版沿用原 schema，启动时解析便携路径、校验配置、保存或读取最近有效副本。当前支持手改热重载，设置界面暂时只读。有效修改会刷新 last-good，不回写正在编辑的文件。
 
 ---
 
@@ -127,7 +127,8 @@
 
 - 规范形式：`Alt+Space`、`Ctrl+Shift+K`、`F9`。
 - 修饰键：`Ctrl` / `Alt` / `Shift`；v1 兜底组合不使用裸 Win（Win+key 保留给系统触发器）。
-- 不允许裸字母/裸数字作为全局热键。
+- 普通组合至少包含 Ctrl（或 Control）、Alt、Shift 之一，以 + 连接，忽略大小写及分隔符两侧空格。主键支持 A–Z、0–9、F1–F24（保留 F12）、Space、Tab、Enter、Esc、Home、End、Insert、Delete、方向键（Left/Right/Up/Down）、PageUp、PageDown。Win 触发器单独配置。
+- 拒绝裸键、重复修饰键及多个生效动作共用同一组合。系统注册冲突仅影响对应动作，保留配置并提示。toggleList 不参与注册。
 - 冲突：注册失败或与另一动作重复时，设置页 inline 报错，不静默覆盖。
 
 ---

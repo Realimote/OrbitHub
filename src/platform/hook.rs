@@ -99,7 +99,7 @@ impl Worker {
         if let Err(err) =
             unsafe { PostThreadMessageW(self.id, REFRESH, WPARAM(reason as usize), LPARAM(0)) }
         {
-            eprintln!("gpui-window: refresh request failed: {err}");
+            diagnostic!(warn, "gpui-window: refresh request failed: {err}");
         }
     }
 
@@ -111,7 +111,7 @@ impl Worker {
         {
             // Fail open even if the thread queue is full. Its next message
             // will tear down the hooks without delaying the clean-exit marker.
-            eprintln!("gpui-window: hook worker disabled, quit post failed");
+            diagnostic!(warn, "gpui-window: hook worker disabled, quit post failed");
             return;
         }
         let _ = self.thread.join();
@@ -252,7 +252,7 @@ fn pump(mut hooks: Hooks, stopped: &AtomicBool) {
             }
             let failed = keyboard.is_err() || mouse.is_err();
             if failed {
-                eprintln!("gpui-window: hook refresh failed (keyboard: {:?}, mouse: {:?}); retrying in 60s", keyboard.as_ref().err(), mouse.as_ref().err());
+                diagnostic!(warn,"gpui-window: hook refresh failed (keyboard: {:?}, mouse: {:?}); retrying in 60s", keyboard.as_ref().err(), mouse.as_ref().err());
                 if !refresh_failed {
                     with_context(|context| {
                         let _ = context.commands.try_send(Command::HookRefreshFailed);
