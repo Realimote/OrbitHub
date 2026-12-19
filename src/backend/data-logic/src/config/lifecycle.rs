@@ -752,6 +752,21 @@ fn backup_timestamp(path: &Path) -> Option<u64> {
     stamp.parse::<u64>().ok()
 }
 
+/// Persist a validated external edit without rewriting the watched file.
+pub fn remember_good(
+    fs: &dyn FileSystem,
+    clock: &dyn Clock,
+    paths: &ConfigPaths,
+    config: &Config,
+) -> Result<(), ConfigError> {
+    let backup = paths.last_good_file();
+    let bytes = config.to_json_bytes()?;
+    if fs.read(&backup).map_err(io_error(&backup))?.as_deref() != Some(&bytes) {
+        write_atomic(fs, clock, &backup, &bytes)?;
+    }
+    Ok(())
+}
+
 fn write_atomic(
     fs: &dyn FileSystem,
     clock: &dyn Clock,

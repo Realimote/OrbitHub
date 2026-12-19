@@ -6,7 +6,9 @@
 
 [决策清单](DECISIONS.md) · [运行时架构](docs/ARCHITECTURE.md) · [交互设计](docs/UX.md) · [路线图](docs/ROADMAP.md) · [English README](README.md)
 
-> **Phase 2 脚手架开发中。** 已建立 Rust + GPUI 工程。首版用于验证托盘、快捷键和静态星环，尚未发布。
+> **Phase 3A 星环原型开发中。** 可体验方向高亮、子环和搜索预览。尚未发布。
+
+[四态设计稿](docs/assets/ring-phase3a.svg) · [Windows 原型手测](docs/PHASE-3A-SMOKE.md)
 
 **AI 编码代理：** 先读 [`AGENTS.md`](AGENTS.md)，再读 [`DECISIONS.md`](DECISIONS.md)。
 
@@ -114,7 +116,7 @@ Android、插件系统、AI/网页搜索、剪贴板历史、窗口切换、云�
 
 - **Phase 0 — 设计/文档：** 完成（2026-10-26 审查结案，32 条）。
 - **Phase 1 已结案。** 2026-12-18 维护者确认资源管理器复测通过。[验收与交接表](docs/PHASE-1-CLOSEOUT.md)列出剩余实机项目与延期理由。
-- **Phase 2 进行中。** 已接入启动配置、双语、主题、托盘和单实例。[首版手测](docs/PHASE-2-SMOKE.md)待实机验证。
+- **Phase 2 补验中。** [配置版回传](docs/PHASE-2-SMOKE.md)记录 10/10 次获焦，连续 100 次、恢复与性能等仍待验证。
 - **Phase 3 — v0.1：** 星环、搜索、provider、设置、终端（List 在 v0.2）。
 - **Phase 4 — 加固：** 性能、可访问性、安装包、便携版。
 

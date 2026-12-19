@@ -8,8 +8,8 @@
 |---|---|---|
 | Phase 0 | 产品/架构/交互设计、决策清单、两张图 | ✅ 完成（2026-10-25）；审查修订（2026-10-26） |
 | Phase 1 | 技术 spike：1a Linux 准备 → 1b-0 栈决策 → 1b 钩子、透明窗、provider 与图标 | [已结案并交接](PHASE-1-CLOSEOUT.md)（2026-12-18） |
-| Phase 2 | Rust + GPUI 脚手架、CI、配置、i18n、托盘 | 进行中 |
-| Phase 3 | v0.1 功能（六胶囊、搜索、设置、终端） | 计划 |
+| Phase 2 | Rust + GPUI 脚手架、CI、配置、i18n、托盘 | 补验中 |
+| Phase 3 | v0.1 功能（六胶囊、搜索、设置、终端） | [3A 星环原型进行中](PHASE-3A-SMOKE.md) |
 | Phase 4 | 加固、性能、安装包、手测矩阵 | 计划 |
 | v0.2 | 自动更新、Windows Search、拖拽、recents/pin 等 | backlog |
 | Android | 独立仓库/技术栈 | 未来 |
@@ -88,7 +88,7 @@
 
 ## Phase 2 — 脚手架
 
-首版已交叉编译。下一步按[首版手测](PHASE-2-SMOKE.md)验证原生路径，补配置热重载与本地滚动日志，核对 Windows CI。
+已接入配置热重载、可配置快捷键与本地滚动日志。按[回传记录](PHASE-2-SMOKE.md)继续补验原生行为、性能及 Windows CI。
 
 - Rust + GPUI 0.2.2；
 - 进程内类型化 Rust 命令与事件；

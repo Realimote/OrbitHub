@@ -11,11 +11,20 @@ use gpui::{
 #[derive(Default)]
 pub struct Session(Option<WindowHandle<Settings>>);
 impl Session {
-    pub fn show(&mut self, cx: &mut AsyncApp, alt_conflict: bool) -> Result<(), String> {
+    pub fn refresh(&mut self, cx: &mut AsyncApp, conflicts: u8) {
+        if let Some(handle) = self.0 {
+            let _ = handle.update(cx, |settings, window, cx| {
+                settings.conflicts = conflicts;
+                window.set_window_title(label("title"));
+                cx.notify();
+            });
+        }
+    }
+    pub fn show(&mut self, cx: &mut AsyncApp, conflicts: u8) -> Result<(), String> {
         if self.0.is_some_and(|handle| {
             handle
                 .update(cx, |settings, window, cx| {
-                    settings.alt_conflict = alt_conflict;
+                    settings.conflicts = conflicts;
                     cx.notify();
                     window.activate_window();
                 })
@@ -33,7 +42,7 @@ impl Session {
         self.0 = Some(
             cx.open_window(options, |window, app| {
                 window.set_window_title(label("title"));
-                app.new(|_| Settings { alt_conflict })
+                app.new(|_| Settings { conflicts })
             })
             .map_err(|e| e.to_string())?,
         );
@@ -42,7 +51,7 @@ impl Session {
 }
 
 struct Settings {
-    alt_conflict: bool,
+    conflicts: u8,
 }
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -74,20 +83,20 @@ impl Render for Settings {
             } else {
                 "info"
             })));
-        if self.alt_conflict {
-            panel = panel.child(div().text_color(rgb(colors.accent)).child(format!(
-                "{} · {}",
-                label("conflict"),
-                label("fallback")
-            )));
-        } else if !runtime::alt_space()
-            && state.config.settings.hotkeys.open_main_fallback.is_some()
+        for (i, action) in data_logic::config::hotkey::Action::ALL
+            .into_iter()
+            .enumerate()
         {
-            panel = panel.child(
-                div()
-                    .text_color(rgb(colors.accent))
-                    .child(label("unsupported")),
-            );
+            if self.conflicts & (1 << i) != 0 {
+                let (combo, field) = action.binding(&state.config.settings.hotkeys);
+                panel = panel.child(div().text_color(rgb(colors.accent)).child(format!(
+                    "{} · {} · {} · {}",
+                    label("conflict"),
+                    field,
+                    combo.unwrap_or_default(),
+                    label("alternatives")
+                )));
+            }
         }
         for (index, c) in state.config.categories.iter().enumerate() {
             panel = panel.child(

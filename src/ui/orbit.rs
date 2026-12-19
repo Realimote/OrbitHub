@@ -1,0 +1,231 @@
+//! Vector details are drawn directly into the transparent launcher window.
+use crate::{
+    ring::{self, MID},
+    theme::Palette,
+};
+use gpui::{
+    canvas, fill, linear_color_stop, linear_gradient, point, prelude::*, px, rgb, rgba, size,
+    Bounds, BoxShadow, Div, PathBuilder, Rgba, Window,
+};
+use std::f32::consts::TAU;
+
+pub fn surface(c: Palette, active: bool) -> Div {
+    let shadow = |y, blur, alpha| BoxShadow {
+        color: rgba((c.shadow << 8) | alpha).into(),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+    };
+    gpui::div()
+        .flex()
+        .items_center()
+        .rounded_full()
+        .bg(rgba((c.surface << 8) | 0xf5))
+        .border_1()
+        .border_color(rgb(if active { c.accent } else { c.line }))
+        .shadow(vec![
+            shadow(2., 2., 0x24),
+            shadow(5., if active { 14. } else { 9. }, 0x26),
+        ])
+}
+
+pub fn tint(base: u32, accent: u32, amount: f32) -> Rgba {
+    rgb(base).blend(Rgba {
+        a: amount,
+        ..rgb(accent)
+    })
+}
+
+pub fn capsule(c: Palette, light: f32) -> Div {
+    let top = Rgba {
+        a: 0.98,
+        ..tint(c.surface, c.accent, 0.05 + 0.14 * light)
+    };
+    let bottom = Rgba {
+        a: 0.96,
+        ..tint(c.surface, c.background, 0.32)
+    };
+    surface(c, false)
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(top, 0.),
+            linear_color_stop(bottom, 1.),
+        ))
+        .border_color(tint(c.line, c.accent, light))
+}
+
+pub fn track(
+    c: Palette,
+    radius: f32,
+    lights: [f32; 6],
+    expansion: [f32; 6],
+    sweep: Option<f32>,
+    children: bool,
+) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let pos = |a: f32, r: f32| {
+                bounds.origin + point(px(MID + r * a.cos()), px(MID + r * a.sin()))
+            };
+            let arc =
+                |window: &mut Window, r, start: f32, len: f32, width: f32, color, alpha: u32| {
+                    let mut path = PathBuilder::stroke(px(width));
+                    path.move_to(pos(start, r));
+                    let n = (len * 30.).ceil() as usize;
+                    for i in 1..=n {
+                        path.line_to(pos(start + len * i as f32 / n as f32, r));
+                    }
+                    if let Ok(p) = path.build() {
+                        window.paint_path(p, rgba((color << 8) | alpha));
+                    }
+                };
+            arc(window, radius, 0., TAU, 9., c.shadow, 14);
+            arc(window, radius, 0., TAU, 1.5, c.muted, 72);
+            if let Some(a) = sweep {
+                let inner = radius - ring::SWEEP_INSET;
+                arc(window, inner, 0., TAU, 1., c.muted, 40);
+                arc(window, inner, a - 0.22, 0.28, 6., c.accent, 34);
+                arc(window, inner, a - 0.22, 0.16, 2., c.accent, 106);
+                arc(window, inner, a - 0.06, 0.12, 3., c.accent, 230);
+            }
+            for (i, light) in lights.into_iter().enumerate() {
+                if light <= 0. {
+                    continue;
+                }
+                let a = ring::angle(i);
+                arc(
+                    window,
+                    radius,
+                    a - 0.49,
+                    0.98,
+                    7.,
+                    c.accent,
+                    (38. * light) as u32,
+                );
+                arc(
+                    window,
+                    radius,
+                    a - 0.49,
+                    0.98,
+                    2.5,
+                    c.accent,
+                    (230. * light) as u32,
+                );
+                // Only user focus draws a guide. Leave the centre empty and
+                // taper the dashes towards it, ending before the pill edge.
+                if !children && expansion[i] > 0. {
+                    let end = radius - if i % 3 == 0 { 38. } else { 66. };
+                    for band in 0..3 {
+                        let t = band as f32;
+                        let mut dashes = PathBuilder::stroke(px(1. + t * 0.35));
+                        for j in 0..4 {
+                            let r = 32. + (end - 32.) * (t * 4. + j as f32) / 12.;
+                            dashes.move_to(pos(a, r));
+                            dashes.line_to(pos(a, r + 2. + t));
+                        }
+                        if let Ok(p) = dashes.build() {
+                            window.paint_path(
+                                p,
+                                rgba((c.accent << 8) | ((80. + 54. * t) * expansion[i]) as u32),
+                            );
+                        }
+                    }
+                    let dot =
+                        Bounds::new(pos(a, end) - point(px(2.), px(2.)), size(px(4.), px(4.)));
+                    window.paint_quad(
+                        fill(dot, rgba((c.accent << 8) | (234. * expansion[i]) as u32))
+                            .corner_radii(px(2.)),
+                    );
+                }
+            }
+        },
+    )
+    .absolute()
+    .size(px(MID * 2.))
+}
+
+/// Six 20-unit line glyphs, with the same stroke and optical centre.
+pub fn glyph(index: usize, color: u32) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let mut p = PathBuilder::stroke(px(1.75));
+            let at = |x, y| bounds.origin + point(px(x), px(y));
+            let mut line = |points: &[(f32, f32)]| {
+                p.move_to(at(points[0].0, points[0].1));
+                for &(x, y) in &points[1..] {
+                    p.line_to(at(x, y));
+                }
+            };
+            let oval = |rx: f32, ry: f32| {
+                (0..=36)
+                    .map(|i| {
+                        let a = TAU * i as f32 / 36.;
+                        (10. + rx * a.cos(), 10. + ry * a.sin())
+                    })
+                    .collect::<Vec<_>>()
+            };
+            match index {
+                0 => {
+                    line(&[
+                        (2., 16.),
+                        (2., 4.),
+                        (8., 4.),
+                        (10., 6.),
+                        (18., 6.),
+                        (18., 16.),
+                        (2., 16.),
+                    ]);
+                    line(&[(2., 8.5), (18., 8.5)]);
+                }
+                1 => {
+                    line(&oval(8., 8.));
+                    line(&oval(3.5, 8.));
+                    line(&[(2., 10.), (18., 10.)]);
+                }
+                2 => {
+                    for (x, y) in [(3., 3.), (11.5, 3.), (3., 11.5), (11.5, 11.5)] {
+                        line(&[
+                            (x, y),
+                            (x + 5.5, y),
+                            (x + 5.5, y + 5.5),
+                            (x, y + 5.5),
+                            (x, y),
+                        ]);
+                    }
+                }
+                3 => {
+                    line(&[(3., 5.), (8., 10.), (3., 15.)]);
+                    line(&[(10., 15.), (17., 15.)]);
+                }
+                4 => {
+                    line(
+                        &oval(6., 6.)
+                            .into_iter()
+                            .map(|(x, y)| (x - 1.5, y - 1.5))
+                            .collect::<Vec<_>>(),
+                    );
+                    line(&[(13., 13.), (18., 18.)]);
+                }
+                _ => {
+                    line(&oval(3., 3.));
+                    line(
+                        &(0..=32)
+                            .map(|i| {
+                                let a = TAU * (i as f32 - 0.5) / 32.;
+                                let r = if i % 4 < 2 { 8.5 } else { 6.8 };
+                                (10. + r * a.cos(), 10. + r * a.sin())
+                            })
+                            .collect::<Vec<_>>(),
+                    );
+                }
+            }
+            if let Ok(path) = p.build() {
+                window.paint_path(path, rgb(color));
+            }
+        },
+    )
+    .size(px(20.))
+    .flex_none()
+}

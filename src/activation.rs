@@ -4,27 +4,35 @@ use crate::metrics::TriggerKind;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Ring,
+    Children(data_logic::config::CategoryId),
     Search,
 }
 
 impl Page {
     pub fn for_trigger(kind: TriggerKind) -> Self {
         match kind {
-            TriggerKind::WinSearch => Self::Search,
+            TriggerKind::WinSearch | TriggerKind::SearchCombo => Self::Search,
             _ => Self::Ring,
         }
     }
 
-    /// X-011. The search placeholder has no query. None closes the window.
+    pub fn category(id: data_logic::config::CategoryId) -> Self {
+        match id {
+            data_logic::config::CategoryId::Search => Self::Search,
+            _ => Self::Children(id),
+        }
+    }
+
+    /// None closes the window.
     pub fn back(self) -> Option<Self> {
-        (self == Self::Search).then_some(Self::Ring)
+        (self != Self::Ring).then_some(Self::Ring)
     }
 
     pub fn trigger(self, kind: TriggerKind) -> Option<Self> {
         match kind {
-            TriggerKind::WinSearch => Some(Self::Search),
+            TriggerKind::WinSearch | TriggerKind::SearchCombo => Some(Self::Search),
             TriggerKind::WinTap => self.back(),
-            TriggerKind::AltSpace | TriggerKind::Tray => Some(Self::Ring),
+            TriggerKind::AltSpace | TriggerKind::MainCombo | TriggerKind::Tray => Some(Self::Ring),
         }
     }
 }
@@ -34,7 +42,7 @@ impl Page {
 pub fn blocked(kind: TriggerKind, start: bool, game: bool) -> bool {
     match kind {
         TriggerKind::WinTap | TriggerKind::WinSearch => start || game,
-        TriggerKind::AltSpace => game,
+        TriggerKind::AltSpace | TriggerKind::MainCombo | TriggerKind::SearchCombo => game,
         TriggerKind::Tray => false,
     }
 }
@@ -155,17 +163,25 @@ mod tests {
     #[test]
     fn repeated_search_refocuses_without_toggling() {
         assert_eq!(Page::for_trigger(WinSearch), Search);
+        assert_eq!(Page::for_trigger(SearchCombo), Search);
+        assert_eq!(Ring.trigger(SearchCombo), Some(Search));
         assert_eq!(Ring.trigger(WinSearch), Some(Search));
         assert_eq!(Search.trigger(WinSearch), Some(Search));
         assert_eq!(Search.trigger(WinTap), Some(Ring));
         assert_eq!(Ring.trigger(WinTap), None);
         assert_eq!(Search.back(), Some(Ring));
         assert_eq!(Ring.back(), None);
+        for id in data_logic::config::CategoryId::ALL {
+            let page = Page::category(id);
+            assert_eq!(page == Search, id == data_logic::config::CategoryId::Search);
+            assert_eq!(page.trigger(WinTap), Some(Ring));
+            assert_eq!(page.trigger(WinSearch), Some(Search));
+        }
     }
 
     #[test]
     fn start_releases_only_win_triggers_game_releases_all_hotkeys() {
-        for kind in [WinTap, WinSearch, AltSpace, Tray] {
+        for kind in [WinTap, WinSearch, AltSpace, MainCombo, SearchCombo, Tray] {
             assert!(!blocked(kind, false, false));
             assert_eq!(
                 blocked(kind, true, false),

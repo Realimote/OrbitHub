@@ -7,6 +7,8 @@ pub enum TriggerKind {
     WinTap,
     WinSearch,
     AltSpace,
+    MainCombo,
+    SearchCombo,
     Tray,
 }
 
@@ -16,6 +18,8 @@ impl TriggerKind {
             Self::WinTap => "WinTap",
             Self::WinSearch => "WinSearch",
             Self::AltSpace => "AltSpace",
+            Self::MainCombo => "MainCombo",
+            Self::SearchCombo => "SearchCombo",
             Self::Tray => "Tray",
         }
     }
@@ -165,7 +169,7 @@ mod tests {
     #[test]
     fn tray_and_fallback_cannot_pad_hook_results() {
         let mut m = Metrics::default();
-        for k in [WinTap, WinSearch, Tray, AltSpace] {
+        for k in [WinTap, WinSearch, Tray, AltSpace, MainCombo, SearchCombo] {
             m.record(k, true);
             assert_eq!(m.frame(m.attempts, Duration::from_millis(5)), Some(k));
         }

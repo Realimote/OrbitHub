@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1160" height="1120" viewBox="0 0 1160 1120">
+<title>Orbit Hub · Phase 3A · 星环交互设计稿</title>
+<defs>
+  <linearGradient id="day" x2="0.35" y2="1"><stop stop-color="#cbe2fb"/><stop offset=".6" stop-color="#ebf4ff"/><stop offset="1" stop-color="#e4e1f8"/></linearGradient>
+  <linearGradient id="night" x2=".9" y2=".5"><stop stop-color="#101728"/><stop offset=".6" stop-color="#192e49"/><stop offset="1" stop-color="#11192d"/></linearGradient>
+  <filter id="lift" x="-35%" y="-60%" width="170%" height="240%"><feGaussianBlur stdDeviation="4" in="SourceAlpha"/><feOffset dy="4"/><feComponentTransfer><feFuncA type="linear" slope=".18"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <g id="icon0"><path d="M2 16V4H8L10 6H18V16ZM2 8.5H18"/></g>
+  <g id="icon1"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10H18"/></g>
+  <g id="icon2"><path d="M3 3h5.5v5.5H3ZM11.5 3H17v5.5h-5.5ZM3 11.5h5.5V17H3ZM11.5 11.5H17V17h-5.5Z"/></g>
+  <g id="icon3"><path d="M3 5l5 5-5 5M10 15h7"/></g>
+  <g id="icon4"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5 5"/></g>
+  <g id="icon5"><circle cx="10" cy="10" r="3"/><path d="M8 2h4l.5 2 2 .8 2-.5 1.8 3-1.6 1.5v2.5l1.6 1.4-1.8 3-2-.5-2 .8-.5 2H8l-.5-2-2-.8-2 .5-1.8-3 1.6-1.4V8.8L1.7 7.3l1.8-3 2 .5 2-.8Z"/></g>
+</defs>
+<rect width="1160" height="560" fill="url(#day)"/><rect y="560" width="1160" height="560" fill="url(#night)"/>
+<g font-family="Segoe UI, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="600">
+<g transform="translate(290 304)" fill="#132445">
+  <text x="-236" y="-252" font-size="15" letter-spacing="1"><tspan fill="#1456c5">01　</tspan>主环待机</text>
+  <circle r="173" stroke="#52617b" fill="none" stroke-width="9" opacity=".07"/>
+  <circle r="173" stroke="#52617b" fill="none" stroke-width="1.5" opacity=".28"/>
+  <g transform="translate(0 -173)">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon0" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Files</text>
+
+    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">1</text>
+  </g>
+  <g transform="translate(150 -86)">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon1" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Websites</text>
+
+    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">2</text>
+  </g>
+  <g transform="translate(150 86)">
+    <rect x="-77.5" y="-21" width="155" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon2" x="-67" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <text x="-39.5" y="5">Applications</text>
+
+    <circle cx="60" r="8.5" fill="#f3f7fe"/><text x="60" y="4" text-anchor="middle" font-size="11" fill="#52617b">3</text>
+  </g>
+  <g transform="translate(0 173)">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon3" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Terminal</text>
+
+    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">4</text>
+  </g>
+  <g transform="translate(-150 87)">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon4" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Search</text>
+
+    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">5</text>
+  </g>
+  <g transform="translate(-150 -87)">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon5" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Settings</text>
+
+    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">6</text>
+  </g>
+</g>
+<g transform="translate(870 304)" fill="#132445">
+  <text x="-236" y="-252" font-size="15" letter-spacing="1"><tspan fill="#1456c5">02　</tspan>指向应用</text>
+  <circle r="173" stroke="#52617b" fill="none" stroke-width="9" opacity=".07"/>
+  <circle r="173" stroke="#52617b" fill="none" stroke-width="1.5" opacity=".28"/>
+  <g transform="rotate(30)" stroke="#1456c5" fill="none"><path d="M152.6 -81.4A173 173 0 0 1 152.6 81.4" stroke-width="3" opacity=".86"/><path d="M10 0H142" opacity=".64" stroke-dasharray="2 4" stroke-width="1.6"/></g>
+  <g transform="translate(0 -173)">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon0" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Files</text>
+
+    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">1</text>
+  </g>
+  <g transform="translate(150 -86)">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon1" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Websites</text>
+
+    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">2</text>
+  </g>
+  <g transform="translate(150 84)">
+    <rect x="-82.15" y="-28" width="164.3" height="56" rx="28" stroke="#1456c5" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <circle cx="-58.650000000000006" r="14.5" fill="#1456c5"/><use xlink:href="#icon2" x="-68.65" y="-10" stroke="white" fill="none" stroke-width="1.75"/>
+    <text x="-38.150000000000006" y="-3">Applications</text>
+    <text x="-38.150000000000006" y="14" font-weight="400" font-size="11" fill="#52617b">常用应用</text>
+    <circle cx="64.65" r="8.5" fill="#f3f7fe"/><text x="64.65" y="4" text-anchor="middle" font-size="11" fill="#52617b">3</text>
+  </g>
+  <g transform="translate(0 173)">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon3" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Terminal</text>
+
+    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">4</text>
+  </g>
+  <g transform="translate(-150 87)">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon4" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Search</text>
+
+    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">5</text>
+  </g>
+  <g transform="translate(-150 -87)">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon5" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Settings</text>
+
+    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">6</text>
+  </g>
+</g>
+<g transform="translate(290 864)" fill="#f1f6ff">
+  <text x="-236" y="-252" font-size="15" letter-spacing="1"><tspan fill="#77cfff">03　</tspan>设置子环</text>
+  <circle r="173" stroke="#b4c5df" fill="none" stroke-width="9" opacity=".07"/>
+  <circle r="173" stroke="#b4c5df" fill="none" stroke-width="1.5" opacity=".28"/>
+  <g transform="rotate(210)" stroke="#77cfff" fill="none"><path d="M152.6 -81.4A173 173 0 0 1 152.6 81.4" stroke-width="3" opacity=".86"/></g>
+  <g transform="translate(0 -173)" opacity=".46">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon0" x="-60.5" y="-10" stroke="#f1f6ff" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Files</text>
+
+    <circle cx="53.5" r="8.5" fill="#101827"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#b4c5df">1</text>
+  </g>
+  <g transform="translate(150 -86)" opacity=".46">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon1" x="-60.5" y="-10" stroke="#f1f6ff" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Websites</text>
+
+    <circle cx="53.5" r="8.5" fill="#101827"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#b4c5df">2</text>
+  </g>
+  <g transform="translate(150 86)" opacity=".46">
+    <rect x="-77.5" y="-21" width="155" height="42" rx="21" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon2" x="-67" y="-10" stroke="#f1f6ff" fill="none" stroke-width="1.75"/>
+    <text x="-39.5" y="5">Applications</text>
+
+    <circle cx="60" r="8.5" fill="#101827"/><text x="60" y="4" text-anchor="middle" font-size="11" fill="#b4c5df">3</text>
+  </g>
+  <g transform="translate(0 173)" opacity=".46">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon3" x="-60.5" y="-10" stroke="#f1f6ff" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Terminal</text>
+
+    <circle cx="53.5" r="8.5" fill="#101827"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#b4c5df">4</text>
+  </g>
+  <g transform="translate(-150 87)" opacity=".46">
+    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/>
+    <use xlink:href="#icon4" x="-60.5" y="-10" stroke="#f1f6ff" fill="none" stroke-width="1.75"/>
+    <text x="-33" y="5">Search</text>
+
+    <circle cx="53.5" r="8.5" fill="#101827"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#b4c5df">5</text>
+  </g>
+  <g transform="translate(-150 -89)">
+    <rect x="-75.26" y="-28" width="150.52" height="56" rx="28" stroke="#77cfff" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/>
+    <circle cx="-51.760000000000005" r="14.5" fill="#77cfff"/><use xlink:href="#icon5" x="-61.760000000000005" y="-10" stroke="#1e2b42" fill="none" stroke-width="1.75"/>
+    <text x="-31.260000000000005" y="-3">Settings</text>
+    <text x="-31.260000000000005" y="14" font-weight="400" font-size="11" fill="#b4c5df">系统与环聚</text>
+    <circle cx="57.760000000000005" r="8.5" fill="#101827"/><text x="57.760000000000005" y="4" text-anchor="middle" font-size="11" fill="#b4c5df">6</text>
+  </g>
+  <circle r="72" fill="none" stroke="#384963"/>
+  <g transform="translate(-62 -36)"><rect x="-18" y="-18" width="36" height="36" rx="18" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/><use xlink:href="#icon2" x="-10" y="-10" stroke="#77cfff" fill="none" stroke-width="1.75"/></g>
+  <g transform="translate(62 36)"><rect x="-21" y="-21" width="42" height="42" rx="21" stroke="#77cfff" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/><use xlink:href="#icon5" x="-10" y="-10" stroke="#77cfff" fill="none" stroke-width="1.75"/></g>
+  <g transform="translate(0 220)"><rect x="-147" y="-15" width="294" height="30" rx="15" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/><text text-anchor="middle" y="5">Orbit Hub 设置</text></g>
+</g>
+<g transform="translate(870 864)" fill="#f1f6ff">
+  <text x="-236" y="-252" font-size="15" letter-spacing="1"><tspan fill="#77cfff">04　</tspan>搜索预览</text>
+  <g transform="translate(0 -25)"><rect x="-182" y="-27" width="364" height="54" rx="27" stroke="#77cfff" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/><use xlink:href="#icon4" x="-166" y="-10" stroke="#77cfff" fill="none" stroke-width="1.75"/><text x="-132" y="5" font-size="16">搜索预览</text><text x="166" y="4" text-anchor="end" font-size="12" fill="#b4c5df">按 Esc 返回</text></g>
+  <g transform="translate(-115 33)"><rect x="-19" y="-19" width="38" height="38" rx="19" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/><use xlink:href="#icon0" x="-10" y="-10" stroke="#f1f6ff" fill="none" stroke-width="1.75"/></g>
+  <g transform="translate(-69 33)"><rect x="-19" y="-19" width="38" height="38" rx="19" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/><use xlink:href="#icon1" x="-10" y="-10" stroke="#f1f6ff" fill="none" stroke-width="1.75"/></g>
+  <g transform="translate(-23 33)"><rect x="-19" y="-19" width="38" height="38" rx="19" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/><use xlink:href="#icon2" x="-10" y="-10" stroke="#f1f6ff" fill="none" stroke-width="1.75"/></g>
+  <g transform="translate(23 33)"><rect x="-19" y="-19" width="38" height="38" rx="19" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/><use xlink:href="#icon3" x="-10" y="-10" stroke="#f1f6ff" fill="none" stroke-width="1.75"/></g>
+  <g transform="translate(69 33)"><rect x="-19" y="-19" width="38" height="38" rx="19" stroke="#77cfff" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/><use xlink:href="#icon4" x="-10" y="-10" stroke="#77cfff" fill="none" stroke-width="1.75"/></g>
+  <g transform="translate(115 33)"><rect x="-19" y="-19" width="38" height="38" rx="19" stroke="#384963" fill="#1e2b42" fill-opacity=".96" filter="url(#lift)"/><use xlink:href="#icon5" x="-10" y="-10" stroke="#f1f6ff" fill="none" stroke-width="1.75"/></g>
+</g>
+</g>
+</svg>

@@ -1,11 +1,14 @@
 use data_logic::config::{ThemeAccent, ThemeMode, ThemeSettings};
 
+#[derive(Clone, Copy)]
 pub struct Palette {
     pub background: u32,
     pub surface: u32,
     pub ink: u32,
     pub accent: u32,
     pub line: u32,
+    pub shadow: u32,
+    pub muted: u32,
 }
 pub fn palette(theme: &ThemeSettings, dark_system: bool) -> Palette {
     let dark = match theme.mode {
@@ -28,6 +31,8 @@ pub fn palette(theme: &ThemeSettings, dark_system: bool) -> Palette {
             ink: 0xf1f6ff,
             accent: dark_accent,
             line: 0x384963,
+            shadow: 0x020812,
+            muted: 0xb4c5df,
         }
     } else {
         Palette {
@@ -36,6 +41,8 @@ pub fn palette(theme: &ThemeSettings, dark_system: bool) -> Palette {
             ink: 0x132445,
             accent: light_accent,
             line: 0xc7d6eb,
+            shadow: 0x213351,
+            muted: 0x52617b,
         }
     }
 }

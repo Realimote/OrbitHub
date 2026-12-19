@@ -6,7 +6,9 @@
 
 [Design decisions](DECISIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [UX](docs/UX.md) · [Roadmap](docs/ROADMAP.md) · [中文 README](README.zh.md)
 
-> **Phase 2 is in progress.** The Rust + GPUI development build exercises the tray, hotkeys and static ring. No release is available yet.
+> **Phase 3A is in progress.** The prototype includes directional highlighting, subrings and a search preview. No release is available yet.
+
+[Four prototype states](docs/assets/ring-phase3a.svg) · [Windows smoke test](docs/PHASE-3A-SMOKE.md)
 
 **AI coding agents:** start with [`AGENTS.md`](AGENTS.md), then [`DECISIONS.md`](DECISIONS.md).
 
@@ -114,7 +116,7 @@ The frontend never calls Win32 directly. All Windows work lives behind typed Rus
 
 - **Phase 0 — design/docs:** complete (2026-10-26 review closed, 32 issues).
 - **Phase 1 closed on 2026-12-18.** The maintainer confirmed that Explorer opened once with results. The [handoff](docs/PHASE-1-CLOSEOUT.md) tracks remaining checks and reasons for deferral.
-- **Phase 2 is in progress.** Startup configuration, localization, themes, tray and single-instance routing are ready for the [first manual smoke test](docs/PHASE-2-SMOKE.md).
+- **Phase 2 verification continues.** The [config build](docs/PHASE-2-SMOKE.md) acquired focus 10/10 times. The 100-trigger run, recovery and performance checks remain open.
 - **Phase 3 — v0.1:** ring, search, providers, settings, terminal (List in v0.2).
 - **Phase 4 — hardening:** performance, accessibility, installer, portable build.
 

@@ -1,7 +1,10 @@
 use data_logic::config::{Category, Language};
 use std::{
     collections::BTreeMap,
-    sync::{LazyLock, OnceLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        LazyLock,
+    },
 };
 
 type Catalog = BTreeMap<String, String>;
@@ -11,7 +14,7 @@ static EN: LazyLock<Catalog> = LazyLock::new(|| {
 static ZH: LazyLock<Catalog> = LazyLock::new(|| {
     serde_json::from_str(include_str!("i18n/zh-CN.json")).expect("embedded Chinese catalog")
 });
-static CHINESE: OnceLock<bool> = OnceLock::new();
+static CHINESE: AtomicBool = AtomicBool::new(false);
 
 fn chinese(language: Language, system: bool) -> bool {
     match language {
@@ -21,11 +24,11 @@ fn chinese(language: Language, system: bool) -> bool {
     }
 }
 pub fn select(language: Language, system: bool) {
-    let _ = CHINESE.set(chinese(language, system));
+    CHINESE.store(chinese(language, system), Ordering::Relaxed);
 }
 
 pub fn label(key: &'static str) -> &'static str {
-    let catalog = if CHINESE.get() == Some(&true) {
+    let catalog = if CHINESE.load(Ordering::Relaxed) {
         &ZH
     } else {
         &EN
