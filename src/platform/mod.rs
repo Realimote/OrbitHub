@@ -504,7 +504,7 @@ async fn run_controller(
                     launcher.notify(label("hotkey"), label("fallback"));
                 }
             }
-            Command::HookRefreshFailed => launcher.notify(label("hotkey"), label("retry")),
+            Command::Notice(title, body) => launcher.notify(label(title), label(body)),
             Command::Navigate(Some(category)) => {
                 if launcher.page.is_some() {
                     launcher.switch_page(cx, Page::category(category), "Category");

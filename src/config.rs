@@ -1,6 +1,7 @@
 //! Config IO runs before GPUI starts or on the configuration worker.
 use data_logic::config::{
-    self, Clock, Config, ConfigPaths, FileMeta, FileSystem, LoadSource, ValidationContext,
+    self, Clock, Config, ConfigPaths, FileMeta, FileSystem, Language, LoadSource, ReducedMotion,
+    Settings, ThemeAccent, ThemeMode, ValidationContext,
 };
 use std::{
     fs,
@@ -98,12 +99,20 @@ impl FileSystem for Disk {
 }
 
 pub fn startup(paths: &ConfigPaths) -> Result<(Config, bool), Box<dyn std::error::Error>> {
-    let loaded = config::load(&Disk, &Disk, paths);
+    let mut loaded = config::load(&Disk, &Disk, paths);
     // Never overwrite an invalid or future schema with fallback defaults.
     if loaded.source == LoadSource::Defaults
         && !paths.config_file.try_exists()?
         && !paths.last_good_file().try_exists()?
     {
+        if let Some(terminal) = loaded
+            .config
+            .categories
+            .iter_mut()
+            .find(|c| c.id == config::CategoryId::Terminal)
+        {
+            crate::editor::add_terminals(&mut terminal.items);
+        }
         config::save(
             &Disk,
             &Disk,
@@ -125,6 +134,63 @@ fn remember(config: &Config, paths: &ConfigPaths) {
     }
 }
 
+/// A single field edit can be applied to a newer file without replacing
+/// unrelated settings, categories or forward-compatible fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preference {
+    Language(Language),
+    Mode(ThemeMode),
+    Accent(ThemeAccent),
+    Motion(ReducedMotion),
+}
+
+impl Preference {
+    pub fn current(self, settings: &Settings) -> Self {
+        match self {
+            Self::Language(_) => Self::Language(settings.language),
+            Self::Mode(_) => Self::Mode(settings.theme.mode),
+            Self::Accent(_) => Self::Accent(settings.theme.accent),
+            Self::Motion(_) => Self::Motion(settings.theme.reduced_motion),
+        }
+    }
+
+    fn apply(self, settings: &mut Settings) {
+        match self {
+            Self::Language(value) => settings.language = value,
+            Self::Mode(value) => settings.theme.mode = value,
+            Self::Accent(value) => settings.theme.accent = value,
+            Self::Motion(value) => settings.theme.reduced_motion = value,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub enum EditRequest {
+    Set {
+        expected: Option<Preference>,
+        value: Preference,
+    },
+    Change {
+        patch: Arc<crate::editor::Change>,
+        overwrite: bool,
+    },
+    Hotkeys {
+        expected: Option<crate::editor::Hotkeys>,
+        value: crate::editor::Hotkeys,
+    },
+    Reload,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum EditError {
+    #[error("setting changed on disk")]
+    Conflict,
+    #[error("configuration is unavailable")]
+    Unavailable,
+    #[error(transparent)]
+    Save(#[from] config::ConfigError),
+}
+
 /// Poll only metadata in the common case. Periodically compare contents as
 /// some editors preserve timestamps and length when replacing a file.
 #[derive(Default)]
@@ -132,8 +198,49 @@ pub struct Watch {
     observed: Option<(Option<FileMeta>, Option<u64>)>,
     checked: u64,
     debounce: config::WatchDebouncer,
+    echo: Option<config::WriteEcho>,
 }
 impl Watch {
+    pub fn edit(
+        &mut self,
+        paths: &ConfigPaths,
+        expected: Option<Preference>,
+        value: Preference,
+        current: &Config,
+    ) -> Result<Arc<Config>, EditError> {
+        self.update(paths, current, expected.is_none(), |next| {
+            let actual = value.current(&next.settings);
+            if expected.is_some_and(|base| base != actual && actual != value) {
+                return Err(EditError::Conflict);
+            }
+            value.apply(&mut next.settings);
+            Ok(())
+        })
+    }
+
+    pub fn update(
+        &mut self,
+        paths: &ConfigPaths,
+        current: &Config,
+        overwrite: bool,
+        apply: impl FnOnce(&mut Config) -> Result<(), EditError>,
+    ) -> Result<Arc<Config>, EditError> {
+        let disk = config::load(&Disk, &Disk, paths);
+        let mut next = if disk.source == LoadSource::File {
+            disk.config
+        } else if overwrite {
+            // Explicit recovery only. save() archives invalid files and
+            // refuses to replace a newer schema even on explicit overwrite.
+            current.clone()
+        } else {
+            return Err(EditError::Conflict);
+        };
+        apply(&mut next)?;
+        let result = config::save(&Disk, &Disk, paths, &next, &ValidationContext::empty())?;
+        self.echo = Some(result.echo);
+        Ok(Arc::new(next))
+    }
+
     pub fn poll(
         &mut self,
         paths: &ConfigPaths,
@@ -143,10 +250,22 @@ impl Watch {
     ) -> Option<(Arc<Config>, bool)> {
         let path = &paths.config_file;
         let meta = Disk.metadata(path).unwrap_or_default();
-        if self.observed.is_none_or(|(old, _)| old != meta)
+        let echo = self.echo.take();
+        if echo.is_some()
+            || self.observed.is_none_or(|(old, _)| old != meta)
             || now.saturating_sub(self.checked) >= 2000
         {
             let hash = fs::read(path).ok().map(|b| config::content_hash(&b));
+            if let (Some(write), Some(metadata)) = (echo, meta) {
+                if config::is_self_write(&write, path, metadata, Disk.now_millis())
+                    && hash == Some(write.signature.hash)
+                {
+                    self.observed = Some((meta, hash));
+                    self.checked = now;
+                    self.debounce = Default::default();
+                    return None;
+                }
+            }
             if self.observed != Some((meta, hash)) {
                 self.debounce.note_event(now);
                 self.observed = Some((meta, hash));
@@ -156,6 +275,14 @@ impl Watch {
         if !self.debounce.should_reload(now) {
             return None;
         }
+        Self::reload(paths, current, recovered)
+    }
+
+    pub fn reload(
+        paths: &ConfigPaths,
+        current: &Arc<Config>,
+        recovered: bool,
+    ) -> Option<(Arc<Config>, bool)> {
         let loaded = config::load(&Disk, &Disk, paths);
         if loaded.source != LoadSource::File {
             return (!recovered).then(|| (current.clone(), true));
@@ -168,6 +295,76 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preferences_merge_external_edits_and_ignore_own_write(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let paths = ConfigPaths::from_config_file(dir.path().join("config.json"));
+        let (base, _) = startup(&paths)?;
+        let mut external = base.clone();
+        external.categories[0].name = Some("Work".into());
+        external
+            .settings
+            .theme
+            .unknown
+            .insert("extra".into(), 17.into());
+        fs::write(&paths.config_file, external.to_json_bytes()?)?;
+        let mut watch = Watch::default();
+        let mut current = Arc::new(base);
+        for value in [
+            Preference::Mode(ThemeMode::Dark),
+            Preference::Accent(ThemeAccent::Rose),
+            Preference::Language(Language::EnUs),
+            Preference::Motion(ReducedMotion::Reduce),
+        ] {
+            current = watch.edit(
+                &paths,
+                Some(value.current(&current.settings)),
+                value,
+                &current,
+            )?;
+            value.apply(&mut external.settings);
+            assert_eq!(*current, external);
+            assert!(watch.poll(&paths, 0, &current, false).is_none());
+            assert!(!watch.debounce.should_reload(1000));
+        }
+        assert_eq!(startup(&paths)?.0, external);
+        Ok(())
+    }
+
+    #[test]
+    fn conflicting_preferences_need_confirmation_and_future_files_are_protected(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let paths = ConfigPaths::from_config_file(dir.path().join("config.json"));
+        let (base, _) = startup(&paths)?;
+        let mut watch = Watch::default();
+        let target = Preference::Mode(ThemeMode::Dark);
+        let old = Some(Preference::Mode(ThemeMode::Light));
+        assert!(matches!(
+            watch.edit(&paths, old, target, &base),
+            Err(EditError::Conflict)
+        ));
+        assert_eq!(startup(&paths)?.0, base);
+        let next = watch.edit(&paths, None, target, &base)?;
+        assert_eq!(next.settings.theme.mode, ThemeMode::Dark);
+        fs::write(&paths.config_file, "{")?;
+        assert!(matches!(
+            watch.edit(&paths, old, target, &base),
+            Err(EditError::Conflict)
+        ));
+        watch.edit(&paths, None, target, &base)?;
+        assert!(fs::read_dir(dir.path())?.flatten().any(|f| f
+            .file_name()
+            .to_string_lossy()
+            .starts_with("config.invalid-")));
+        let future = r#"{"schemaVersion":99}"#;
+        fs::write(&paths.config_file, future)?;
+        assert!(watch.edit(&paths, None, target, &base).is_err());
+        assert_eq!(fs::read_to_string(&paths.config_file)?, future);
+        Ok(())
+    }
+
     #[test]
     fn portable_first_run_and_recovery_preserve_the_live_file(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -192,6 +389,19 @@ mod tests {
         }
         Ok(())
     }
+    #[test]
+    fn terminal_defaults_only_seed_a_new_profile() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let paths = ConfigPaths::from_config_file(dir.path().join("config.json"));
+        let (mut config, _) = startup(&paths)?;
+        assert_eq!(config.categories[3].items.len(), 4);
+        assert_eq!(startup(&paths)?.0, config);
+        config.categories[3].items.clear();
+        config::save(&Disk, &Disk, &paths, &config, &ValidationContext::empty())?;
+        assert_eq!(startup(&paths)?.0, config);
+        Ok(())
+    }
+
     #[test]
     fn future_schema_without_backup_is_never_replaced() -> Result<(), Box<dyn std::error::Error>> {
         let t = tempfile::tempdir()?;

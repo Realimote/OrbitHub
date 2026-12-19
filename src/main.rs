@@ -9,17 +9,23 @@ macro_rules! diagnostic {
 
 mod activation;
 mod config;
+mod editor;
 #[cfg(windows)]
 #[path = "platform/instance.rs"]
 mod instance;
 mod labels;
+mod launch;
 mod layout;
 mod logging;
 mod metrics;
 #[cfg(windows)]
+#[path = "platform/launch.rs"]
+mod native_launch;
+#[cfg(windows)]
 mod platform;
 mod ring;
 mod session;
+mod text;
 mod theme;
 #[cfg(windows)]
 mod ui;
@@ -65,13 +71,61 @@ mod runtime {
         snapshot().config.settings.hotkeys.clone()
     }
 
-    fn watch(paths: ConfigPaths, publish: ConfigSink, stop: flume::Receiver<()>) {
+    pub async fn launch(request: launch::Request) -> launch::Outcome {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        if BUSY.swap(true, Ordering::AcqRel) {
+            return Err(launch::Failure::Busy);
+        }
+        let (tx, rx) = flume::bounded(1);
+        let worker = std::thread::Builder::new()
+            .name("orbit-launch".into())
+            .spawn(move || {
+                let result = native_launch::run(request);
+                if let Err(ref error) = result {
+                    if *error != launch::Failure::Cancelled {
+                        tracing::warn!(%error, "launch failed");
+                    }
+                }
+                BUSY.store(false, Ordering::Release);
+                let _ = tx.send(result);
+            });
+        if worker.is_err() {
+            BUSY.store(false, Ordering::Release);
+            return Err(launch::Failure::Dispatch);
+        }
+        rx.recv_async()
+            .await
+            .unwrap_or(Err(launch::Failure::Dispatch))
+    }
+
+    struct Edit {
+        request: config::EditRequest,
+        reply: flume::Sender<Result<(), config::EditError>>,
+    }
+    // A shutdown sentinel follows already accepted edits in FIFO order.
+    static EDITS: OnceLock<flume::Sender<Option<Edit>>> = OnceLock::new();
+
+    pub async fn edit(request: config::EditRequest) -> Result<(), config::EditError> {
+        let (reply, result) = flume::bounded(1);
+        EDITS
+            .get()
+            .ok_or(config::EditError::Unavailable)?
+            .try_send(Some(Edit { request, reply }))
+            .map_err(|_| config::EditError::Unavailable)?;
+        result
+            .recv_async()
+            .await
+            .unwrap_or(Err(config::EditError::Unavailable))
+    }
+
+    fn watch(paths: ConfigPaths, publish: ConfigSink, edits: flume::Receiver<Option<Edit>>) {
         let mut watch = config::Watch::default();
         let start = Instant::now();
         let initial = snapshot();
         let mut current = initial.config.clone();
         let mut recovered = initial.recovered;
-        while !stop.is_disconnected() {
+        loop {
             if let Some((next, invalid)) = watch.poll(
                 &paths,
                 start.elapsed().as_millis() as u64,
@@ -82,7 +136,37 @@ mod runtime {
                 current = next;
                 publish(current.clone(), recovered);
             }
-            let _ = stop.recv_timeout(Duration::from_millis(150));
+            match edits.recv_timeout(Duration::from_millis(150)) {
+                Ok(Some(edit)) => {
+                    let result = match edit.request {
+                        config::EditRequest::Set { expected, value } => watch
+                            .edit(&paths, expected, value, &current)
+                            .map(|next| Some((next, false))),
+                        config::EditRequest::Change { patch, overwrite } => watch
+                            .update(&paths, &current, overwrite, |next| {
+                                patch.apply(next, overwrite)
+                            })
+                            .map(|next| Some((next, false))),
+                        config::EditRequest::Hotkeys { expected, value } => watch
+                            .update(&paths, &current, expected.is_none(), |next| {
+                                value.apply(next, expected.as_ref())
+                            })
+                            .map(|next| Some((next, false))),
+                        config::EditRequest::Reload => {
+                            Ok(config::Watch::reload(&paths, &current, recovered))
+                        }
+                    };
+                    let _ = edit.reply.send(result.map(|change| {
+                        if let Some((next, invalid)) = change {
+                            current = next;
+                            recovered = invalid;
+                            publish(current.clone(), recovered);
+                        }
+                    }));
+                }
+                Err(flume::RecvTimeoutError::Timeout) => continue,
+                _ => break,
+            }
         }
     }
     pub fn start() -> Result<(), Box<dyn std::error::Error>> {
@@ -98,6 +182,10 @@ mod runtime {
             env::var_os("LOCALAPPDATA").map(PathBuf::from),
         )?;
         let _logs = logging::start(paths.logs)?;
+        labels::select(
+            data_logic::config::Language::System,
+            instance::system_chinese(),
+        );
         let (config, recovered) = config::startup(&paths.config)?;
         labels::select(config.settings.language, instance::system_chinese());
         logging::level(config.settings.logging.level);
@@ -107,7 +195,8 @@ mod runtime {
             recovered,
         })))
         .map_err(|_| "duplicate startup")?;
-        let (stop, receiver) = flume::bounded(0);
+        let (edits, receiver) = flume::bounded(8);
+        EDITS.set(edits.clone()).map_err(|_| "duplicate editor")?;
         let mut worker = None;
         let result = platform::run(|sink| {
             worker = Some(
@@ -117,7 +206,7 @@ mod runtime {
             );
             Ok(())
         });
-        drop(stop);
+        let _ = edits.send(None);
         if let Some(worker) = worker {
             let _ = worker.join();
         }

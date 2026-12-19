@@ -6,9 +6,9 @@
 
 [Design decisions](DECISIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [UX](docs/UX.md) · [Roadmap](docs/ROADMAP.md) · [中文 README](README.zh.md)
 
-> **Phase 3A is in progress.** The prototype includes directional highlighting, subrings and a search preview. No release is available yet.
+> **Phase 3C is ready for Windows testing.** Launch shortcuts, try unsaved items and compare the standard and experimental glass capsules in one portable build. Search is still a preview. No public release is available yet.
 
-[Four prototype states](docs/assets/ring-phase3a.svg) · [Windows smoke test](docs/PHASE-3A-SMOKE.md)
+[Four prototype states](docs/assets/ring-phase3a.svg) · [Windows smoke test](docs/PHASE-3C-SMOKE.md)
 
 **AI coding agents:** start with [`AGENTS.md`](AGENTS.md), then [`DECISIONS.md`](DECISIONS.md).
 

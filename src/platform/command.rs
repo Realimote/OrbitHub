@@ -34,8 +34,8 @@ pub enum Command {
         sent: u32,
         expected: u32,
     },
-    /// A periodic hook replacement failed. Report it outside the hook thread.
-    HookRefreshFailed,
+    /// Fixed catalog keys resolved by the controller, never by a hook or worker.
+    Notice(&'static str, &'static str),
     Refreshed {
         source: &'static str,
         lost: bool,

@@ -84,10 +84,9 @@ pub fn track(
             arc(window, radius, 0., TAU, 1.5, c.muted, 72);
             if let Some(a) = sweep {
                 let inner = radius - ring::SWEEP_INSET;
-                arc(window, inner, 0., TAU, 1., c.muted, 40);
-                arc(window, inner, a - 0.22, 0.28, 6., c.accent, 34);
-                arc(window, inner, a - 0.22, 0.16, 2., c.accent, 106);
-                arc(window, inner, a - 0.06, 0.12, 3., c.accent, 230);
+                // One uniformly lit segment; its centre also drives the pill lights.
+                let length = 0.42;
+                arc(window, inner, a - length / 2., length, 3., c.accent, 230);
             }
             for (i, light) in lights.into_iter().enumerate() {
                 if light <= 0. {
@@ -145,7 +144,37 @@ pub fn track(
     .size(px(MID * 2.))
 }
 
-/// Six 20-unit line glyphs, with the same stroke and optical centre.
+pub fn settings_arc(c: Palette, orbit: ring::SettingsOrbit) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let at = |fraction| {
+                let (x, y) = orbit.point(fraction);
+                bounds.origin + point(px(x), px(y))
+            };
+            let mut path = PathBuilder::stroke(px(1.5));
+            path.move_to(at(0.));
+            for i in 1..=48 {
+                path.line_to(at(i as f32 / 48.));
+            }
+            if let Ok(path) = path.build() {
+                window.paint_path(path, rgba((c.accent << 8) | 0x90));
+            }
+        },
+    )
+    .absolute()
+    .size_full()
+    .opacity(orbit.progress[1])
+}
+
+pub fn category_icon(category: &data_logic::config::Category, fallback: usize) -> usize {
+    data_logic::config::CategoryId::ALL
+        .iter()
+        .position(|id| Some(id.default_icon()) == category.icon.name.as_deref())
+        .unwrap_or(fallback)
+}
+
+/// Category, navigation and status glyphs with a shared 20-unit grid.
 pub fn glyph(index: usize, color: u32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
@@ -207,6 +236,62 @@ pub fn glyph(index: usize, color: u32) -> impl IntoElement {
                             .collect::<Vec<_>>(),
                     );
                     line(&[(13., 13.), (18., 18.)]);
+                }
+                6 => {
+                    line(&[(1.5, 4.), (18.5, 4.), (18.5, 16.), (1.5, 16.), (1.5, 4.)]);
+                    for y in [7.5, 10.] {
+                        for x in [4.5, 8., 11.5, 15.] {
+                            line(&[(x, y), (x + 0.9, y)]);
+                        }
+                    }
+                    line(&[(6., 13.), (14., 13.)]);
+                }
+                7 => {
+                    line(&oval(4., 4.));
+                    for i in 0..8 {
+                        let a = i as f32 * TAU / 8.;
+                        line(&[
+                            (10. + 6.5 * a.cos(), 10. + 6.5 * a.sin()),
+                            (10. + 9. * a.cos(), 10. + 9. * a.sin()),
+                        ]);
+                    }
+                }
+                8 => {
+                    line(
+                        &(0..=32)
+                            .map(|i| {
+                                let a = (i as f32 / 32. * 0.86 - 0.04) * TAU;
+                                (10. + 8. * a.cos(), 10. + 8. * a.sin())
+                            })
+                            .collect::<Vec<_>>(),
+                    );
+                    line(&[
+                        (10., 5.),
+                        (11.5, 8.5),
+                        (15., 10.),
+                        (11.5, 11.5),
+                        (10., 15.),
+                        (8.5, 11.5),
+                        (5., 10.),
+                        (8.5, 8.5),
+                        (10., 5.),
+                    ]);
+                    line(&[(15., 4.), (16.5, 4.)]);
+                }
+                9 => {
+                    line(&[
+                        (10., 1.5),
+                        (17., 4.5),
+                        (16., 12.),
+                        (14., 15.),
+                        (10., 18.5),
+                        (6., 15.),
+                        (4., 12.),
+                        (3., 4.5),
+                        (10., 1.5),
+                    ]);
+                    line(&[(10., 2.), (10., 18.)]);
+                    line(&[(4., 10.), (16., 10.)]);
                 }
                 _ => {
                     line(&oval(3., 3.));

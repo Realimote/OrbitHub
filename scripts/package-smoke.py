@@ -1,4 +1,4 @@
-"""Package a portable, unsigned Phase 3A manual test. No installer or publishing."""
+"""Package a portable, unsigned Phase 3C manual test. No installer or publishing."""
 from hashlib import sha256
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -6,14 +6,14 @@ from zipfile import ZIP_DEFLATED, ZipFile
 root = Path(__file__).resolve().parents[1]
 target = root / "target"
 exe = (target / "x86_64-pc-windows-msvc/release/OrbitHub.exe").read_bytes()
-guide = (root / "docs/PHASE-3A-SMOKE.md").read_text(encoding="utf-8")
+guide = (root / "docs/PHASE-3C-SMOKE.md").read_text(encoding="utf-8")
 files = {
     "OrbitHub.exe": exe,
     "portable.txt": b"",
     "START-HERE.txt": guide.replace("\n", "\r\n").encode("utf-8-sig"),
     "LICENSE": (root / "LICENSE").read_bytes(),
 }
-for name, args in [("1-start", ""), ("2-settings", " --settings")]:
+for name, args in [("1-start", ""), ("2-settings", " --settings"), ("3-liquid-glass", " --liquid-glass")]:
     cmd = f'''@echo off
 setlocal
 pushd "%~dp0" || exit /b 1
@@ -26,7 +26,7 @@ popd
 files["SHA256SUMS.txt"] = "".join(
     f"{sha256(data).hexdigest()}  {name}\r\n" for name, data in files.items()
 ).encode("ascii")
-out = target / "OrbitHub-Phase3A-x64.zip"
+out = target / "OrbitHub-Phase3C-x64.zip"
 with ZipFile(out, "w", ZIP_DEFLATED) as archive:
     for name, data in files.items():
         archive.writestr(name, data)

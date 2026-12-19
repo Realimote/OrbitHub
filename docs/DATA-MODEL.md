@@ -3,7 +3,7 @@
 > 决策契约：[`../DECISIONS.md`](../DECISIONS.md)
 > 相关：[`ARCHITECTURE.md`](ARCHITECTURE.md) · [`UX.md`](UX.md) · [`SEARCH.md`](SEARCH.md)
 
-> [Phase 2 手测](PHASE-2-SMOKE.md)覆盖范围。首版沿用原 schema，启动时解析便携路径、校验配置、保存或读取最近有效副本。当前支持手改热重载，设置界面暂时只读。有效修改会刷新 last-good，不回写正在编辑的文件。
+> [Phase 2 手测](PHASE-2-SMOKE.md)覆盖范围。首版沿用原 schema，启动时解析便携路径、校验配置、保存或读取最近有效副本。手改热重载会刷新 last-good，不回写正在编辑的文件。Phase 3B 设置页支持语言、外观、胶囊名称和内置图标、四类条目及快捷键。沿用原 schema 和 §8 写入规则。新增条目生成 UUID v4，编辑、启停和排序沿用原 ID。未知字段和隐藏的 group 保留，参数逐栏写入 args 数组。
 
 ---
 
@@ -246,6 +246,7 @@
 }
 ```
 
+- Phase 3C 首次创建配置时写入四个可编辑的终端条目，各有独立 UUID。已有配置保持原样。终端页可按 shell、权限、空参数和默认工作目录补齐缺项，保留已有名称、顺序和停用状态。液态玻璃仅用启动参数选择，不增加配置字段。
 - `shell`：`cmd` / `powershell` / `pwsh`；v1 四默认项 = cmd / powershell / cmd(admin) / powershell(admin)。
 - `pwsh` 仅当安装时可选；不是默认第五项。
 - `args`：字符串数组。
