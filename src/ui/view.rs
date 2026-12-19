@@ -315,10 +315,16 @@ impl RingView {
         )
     }
 
-    fn search(&self, c: Palette, cx: &mut Context<Self>, progress: f32) -> Div {
+    fn search(
+        &self,
+        c: Palette,
+        cx: &mut Context<Self>,
+        progress: f32,
+        categories: &[Category],
+    ) -> Div {
         let width = 248. + 116. * progress;
         let mut chips = div().flex().gap(px(8.));
-        for i in 0..6 {
+        for (i, category) in categories.iter().enumerate() {
             chips = chips.child(
                 surface(c, i == 4)
                     .size(px(38.))
@@ -334,7 +340,10 @@ impl RingView {
                                 }),
                             )
                     })
-                    .child(glyph(i, if i == 4 { c.accent } else { c.ink })),
+                    .child(glyph(
+                        super::orbit::category_icon(category, i),
+                        if i == 4 { c.accent } else { c.ink },
+                    )),
             );
         }
         div()
@@ -430,7 +439,10 @@ impl Render for RingView {
                 }
             }));
         if mix > 0. {
-            root = root.child(self.search(c, cx, mix * progress).opacity(mix));
+            root = root.child(
+                self.search(c, cx, mix * progress, &snapshot.config.categories)
+                    .opacity(mix),
+            );
         }
         if mix == 1. {
             return root;

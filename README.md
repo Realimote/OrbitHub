@@ -6,7 +6,7 @@
 
 [Design decisions](DECISIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [UX](docs/UX.md) · [Roadmap](docs/ROADMAP.md) · [中文 README](README.zh.md)
 
-> **Phase 3B is in progress.** The settings editor now saves language, theme, accent and motion preferences. No release is available yet.
+> **Phase 3B is in progress.** Edit capsules, shortcuts, hotkeys, language and appearance. Item selection is preview-only. No release is available yet.
 
 [Four prototype states](docs/assets/ring-phase3a.svg) · [Windows smoke test](docs/PHASE-3B-SMOKE.md)
 

@@ -3,7 +3,7 @@
 > 决策契约：[`../DECISIONS.md`](../DECISIONS.md)
 > 相关：[`ARCHITECTURE.md`](ARCHITECTURE.md) · [`UX.md`](UX.md) · [`SEARCH.md`](SEARCH.md)
 
-> [Phase 2 手测](PHASE-2-SMOKE.md)覆盖范围。首版沿用原 schema，启动时解析便携路径、校验配置、保存或读取最近有效副本。手改热重载会刷新 last-good，不回写正在编辑的文件。Phase 3B 设置页支持逐项保存 settings.language 与 settings.theme 下的 mode、accent、reducedMotion，沿用原 schema 和 §8 写入规则。
+> [Phase 2 手测](PHASE-2-SMOKE.md)覆盖范围。首版沿用原 schema，启动时解析便携路径、校验配置、保存或读取最近有效副本。手改热重载会刷新 last-good，不回写正在编辑的文件。Phase 3B 设置页支持语言、外观、胶囊名称和内置图标、四类条目及快捷键。沿用原 schema 和 §8 写入规则。新增条目生成 UUID v4，编辑、启停和排序沿用原 ID。未知字段和隐藏的 group 保留，参数逐栏写入 args 数组。
 
 ---
 

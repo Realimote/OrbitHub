@@ -156,11 +156,19 @@ impl Preference {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum EditRequest {
     Set {
         expected: Option<Preference>,
         value: Preference,
+    },
+    Change {
+        patch: Arc<crate::editor::Change>,
+        overwrite: bool,
+    },
+    Hotkeys {
+        expected: Option<crate::editor::Hotkeys>,
+        value: crate::editor::Hotkeys,
     },
     Reload,
 }
@@ -192,21 +200,34 @@ impl Watch {
         value: Preference,
         current: &Config,
     ) -> Result<Arc<Config>, EditError> {
+        self.update(paths, current, expected.is_none(), |next| {
+            let actual = value.current(&next.settings);
+            if expected.is_some_and(|base| base != actual && actual != value) {
+                return Err(EditError::Conflict);
+            }
+            value.apply(&mut next.settings);
+            Ok(())
+        })
+    }
+
+    pub fn update(
+        &mut self,
+        paths: &ConfigPaths,
+        current: &Config,
+        overwrite: bool,
+        apply: impl FnOnce(&mut Config) -> Result<(), EditError>,
+    ) -> Result<Arc<Config>, EditError> {
         let disk = config::load(&Disk, &Disk, paths);
         let mut next = if disk.source == LoadSource::File {
             disk.config
-        } else if expected.is_none() {
+        } else if overwrite {
             // Explicit recovery only. save() archives invalid files and
             // refuses to replace a newer schema even on explicit overwrite.
             current.clone()
         } else {
             return Err(EditError::Conflict);
         };
-        let actual = value.current(&next.settings);
-        if expected.is_some_and(|base| base != actual && actual != value) {
-            return Err(EditError::Conflict);
-        }
-        value.apply(&mut next.settings);
+        apply(&mut next)?;
         let result = config::save(&Disk, &Disk, paths, &next, &ValidationContext::empty())?;
         self.echo = Some(result.echo);
         Ok(Arc::new(next))

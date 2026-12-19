@@ -9,6 +9,7 @@ macro_rules! diagnostic {
 
 mod activation;
 mod config;
+mod editor;
 #[cfg(windows)]
 #[path = "platform/instance.rs"]
 mod instance;
@@ -20,6 +21,7 @@ mod metrics;
 mod platform;
 mod ring;
 mod session;
+mod text;
 mod theme;
 #[cfg(windows)]
 mod ui;
@@ -107,6 +109,16 @@ mod runtime {
                     let result = match edit.request {
                         config::EditRequest::Set { expected, value } => watch
                             .edit(&paths, expected, value, &current)
+                            .map(|next| Some((next, false))),
+                        config::EditRequest::Change { patch, overwrite } => watch
+                            .update(&paths, &current, overwrite, |next| {
+                                patch.apply(next, overwrite)
+                            })
+                            .map(|next| Some((next, false))),
+                        config::EditRequest::Hotkeys { expected, value } => watch
+                            .update(&paths, &current, expected.is_none(), |next| {
+                                value.apply(next, expected.as_ref())
+                            })
                             .map(|next| Some((next, false))),
                         config::EditRequest::Reload => {
                             Ok(config::Watch::reload(&paths, &current, recovered))

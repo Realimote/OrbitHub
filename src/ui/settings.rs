@@ -1,16 +1,22 @@
-//! Each selection sends one typed edit to the configuration worker.
+//! Preferences save immediately. Category and item drafts require explicit save.
+mod form;
+mod keys;
 use super::orbit::{glyph, tint};
+use crate::editor::{self, Action, Change};
 use crate::{
     config::{EditError, EditRequest, Preference},
     labels::{self, label},
     runtime,
     theme::Palette,
 };
+use data_logic::config::{Config, IssueCode, Item};
 use data_logic::config::{ReducedMotion, ThemeAccent, ThemeMode};
+use form::Form;
 use gpui::{
     div, prelude::*, px, rgb, size, AsyncApp, Bounds, Div, FocusHandle, FontWeight, KeyDownEvent,
     Stateful, Window, WindowBounds, WindowHandle, WindowOptions,
 };
+use std::sync::Arc;
 
 #[derive(Default)]
 pub struct Session(Option<WindowHandle<Settings>>);
@@ -19,6 +25,24 @@ impl Session {
         if let Some(handle) = self.0 {
             let _ = handle.update(cx, |settings, window, cx| {
                 settings.conflicts = conflicts;
+                let latest = runtime::snapshot();
+                let changed = settings
+                    .form
+                    .as_ref()
+                    .is_some_and(|f| f.conflicts(&latest.config, cx))
+                    || settings
+                        .keys
+                        .as_ref()
+                        .is_some_and(|k| k.base != editor::Hotkeys::read(&latest.config.settings));
+                if changed
+                    && !matches!(settings.save, Save::Pending | Save::Conflict(_))
+                    && !settings.dirty(cx)
+                {
+                    settings.form = None;
+                    settings.keys = None;
+                    settings.save = Save::Idle;
+                    window.focus(&settings.focus);
+                }
                 window.set_window_title(label("title"));
                 cx.notify();
             });
@@ -37,7 +61,7 @@ impl Session {
             return Ok(());
         }
         let bounds = cx
-            .update(|app| Bounds::centered(None, size(px(740.), px(570.)), app))
+            .update(|app| Bounds::centered(None, size(px(810.), px(640.)), app))
             .map_err(|e| e.to_string())?;
         let options = WindowOptions {
             window_min_size: Some(size(px(590.), px(400.))),
@@ -47,7 +71,24 @@ impl Session {
         self.0 = Some(
             cx.open_window(options, |window, app| {
                 window.set_window_title(label("title"));
-                app.new(|cx| {
+                app.new(|cx: &mut Context<Settings>| {
+                    let view = cx.weak_entity();
+                    window.on_window_should_close(cx, move |_, app| {
+                        view.update(app, |this, cx| {
+                            if matches!(this.save, Save::Pending) {
+                                return false;
+                            }
+                            if this.dirty(cx) {
+                                if !matches!(this.save, Save::Conflict(_)) {
+                                    this.save = Save::Feedback("unsaved");
+                                }
+                                cx.notify();
+                                return false;
+                            }
+                            true
+                        })
+                        .unwrap_or(true)
+                    });
                     let focus = cx.focus_handle();
                     window.focus(&focus);
                     Settings {
@@ -55,6 +96,8 @@ impl Session {
                         focus,
                         section: Section::General,
                         save: Save::Idle,
+                        form: None,
+                        keys: None,
                     }
                 })
             })
@@ -67,15 +110,41 @@ impl Session {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     General,
+    Files,
+    Websites,
+    Applications,
+    Terminal,
+    Hotkeys,
     Appearance,
 }
 
-#[derive(Clone, Copy)]
+const SECTIONS: [(&str, Section); 7] = [
+    ("general", Section::General),
+    ("filesPage", Section::Files),
+    ("websitesPage", Section::Websites),
+    ("appsPage", Section::Applications),
+    ("terminalPage", Section::Terminal),
+    ("hotkeys", Section::Hotkeys),
+    ("appearance", Section::Appearance),
+];
+
+fn issue_label(code: IssueCode) -> &'static str {
+    match code {
+        IssueCode::InvalidHotkey | IssueCode::EmptyHotkey => "invalidCombo",
+        IssueCode::EmptyItemName => "needName",
+        IssueCode::EmptyFolderPath | IssueCode::RelativeFolderPath => "needPath",
+        IssueCode::InvalidUrl | IssueCode::UnsupportedUrlScheme => "needUrl",
+        IssueCode::AppTargetMissing => "needApp",
+        _ => "saveFailed",
+    }
+}
+
 enum Save {
     Idle,
     Pending,
     Failed,
-    Conflict(Preference),
+    Conflict(EditRequest),
+    Feedback(&'static str),
 }
 
 struct Settings {
@@ -83,9 +152,11 @@ struct Settings {
     focus: FocusHandle,
     section: Section,
     save: Save,
+    form: Option<Form>,
+    keys: Option<keys::Keys>,
 }
 
-fn button(key: &'static str, selected: bool, c: Palette) -> Stateful<Div> {
+fn button(key: impl Into<gpui::ElementId>, selected: bool, c: Palette) -> Stateful<Div> {
     div()
         .id(key)
         .tab_index(0)
@@ -120,6 +191,11 @@ fn card(c: Palette, title: &'static str) -> Div {
 }
 
 impl Settings {
+    fn dirty(&self, cx: &gpui::App) -> bool {
+        self.form.as_ref().is_some_and(|f| f.dirty(cx))
+            || self.keys.as_ref().is_some_and(|k| k.base != k.value(cx))
+    }
+
     fn edit(&mut self, request: EditRequest, cx: &mut Context<Self>) {
         if matches!(self.save, Save::Pending) {
             return;
@@ -127,13 +203,46 @@ impl Settings {
         self.save = Save::Pending;
         cx.notify();
         cx.spawn(async move |view, cx| {
-            let result = runtime::edit(request).await;
+            let result = runtime::edit(request.clone()).await;
             let _ = view.update(cx, |view, cx| {
                 view.save = match (request, result) {
-                    (_, Ok(())) => Save::Idle,
-                    (EditRequest::Set { value, .. }, Err(EditError::Conflict)) => {
-                        Save::Conflict(value)
+                    (req, Ok(())) => {
+                        view.form = None;
+                        view.keys = None;
+                        if let EditRequest::Change { patch, .. } = req {
+                            if patch.duplicate(&runtime::snapshot().config) {
+                                Save::Feedback("duplicateTarget")
+                            } else {
+                                Save::Feedback("saved")
+                            }
+                        } else {
+                            Save::Idle
+                        }
                     }
+                    (EditRequest::Hotkeys { value, .. }, Err(EditError::Conflict)) => {
+                        Save::Conflict(EditRequest::Hotkeys {
+                            expected: None,
+                            value,
+                        })
+                    }
+                    (EditRequest::Set { value, .. }, Err(EditError::Conflict)) => {
+                        Save::Conflict(EditRequest::Set {
+                            expected: None,
+                            value,
+                        })
+                    }
+                    (EditRequest::Change { patch, .. }, Err(EditError::Conflict)) => {
+                        Save::Conflict(EditRequest::Change {
+                            patch,
+                            overwrite: true,
+                        })
+                    }
+                    (_, Err(EditError::Save(error))) => Save::Feedback(
+                        error
+                            .validation_issues()
+                            .and_then(|issues| issues.first())
+                            .map_or("saveFailed", |e| issue_label(e.code)),
+                    ),
                     _ => Save::Failed,
                 };
                 cx.notify();
@@ -184,6 +293,8 @@ impl Render for Settings {
         let state = runtime::snapshot();
         let settings = &state.config.settings;
         let mut sidebar = div()
+            .id("sidebar")
+            .overflow_y_scroll()
             .flex_none()
             .flex()
             .flex_col()
@@ -201,18 +312,21 @@ impl Render for Settings {
                     .child(glyph(5, c.accent))
                     .child(div().font_weight(FontWeight::BOLD).child(label("app"))),
             );
-        for (key, section) in [
-            ("general", Section::General),
-            ("appearance", Section::Appearance),
-        ] {
+        let editing = self.form.is_some() || self.keys.is_some();
+        let locked = editing || matches!(self.save, Save::Pending | Save::Conflict(_));
+        for (key, section) in SECTIONS {
             sidebar = sidebar.child(
                 button(key, self.section == section, c)
                     .justify_start()
                     .child(label(key))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.section = section;
-                        cx.notify();
-                    })),
+                    .when(locked && self.section != section, |d| d.opacity(0.55))
+                    .when(!locked, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            this.section = section;
+                            this.save = Save::Idle;
+                            cx.notify();
+                        }))
+                    }),
             );
         }
         sidebar = sidebar
@@ -229,149 +343,233 @@ impl Render for Settings {
                     .text_color(rgb(c.muted))
                     .child(env!("CARGO_PKG_VERSION")),
             );
-        let heading = match self.section {
-            Section::General => "general",
-            Section::Appearance => "appearance",
+        let heading = SECTIONS[self.section as usize].0;
+        let conflict = match &self.save {
+            Save::Conflict(req) => Some(req.clone()),
+            Save::Pending => None,
+            _ if self.keys.is_some() => self
+                .keys
+                .as_ref()
+                .filter(|k| k.base != editor::Hotkeys::read(settings))
+                .map(|k| k.request(true, cx)),
+            _ => self
+                .form
+                .as_ref()
+                .filter(|f| f.conflicts(&state.config, cx))
+                .map(|f| EditRequest::Change {
+                    patch: Arc::new(f.change(cx)),
+                    overwrite: true,
+                }),
         };
-        let mut panel = div()
-            .id(("panel", self.section as usize))
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .overflow_y_scroll()
+        let status = if conflict.is_some() {
+            "editConflict"
+        } else {
+            match self.save {
+                Save::Pending => "saving",
+                Save::Failed => "saveFailed",
+                Save::Feedback(key) => key,
+                _ if state.recovered => "recovered",
+                _ if editing => "draftHelp",
+                _ if self.section == Section::Hotkeys => "comboHelp",
+                _ if self.section == Section::General || self.section == Section::Appearance => {
+                    "autoSave"
+                }
+                _ => "listHelp",
+            }
+        };
+        let mut footer = div()
+            .flex_none()
             .flex()
             .flex_col()
-            .gap_3()
-            .p_6()
-            .child(
-                div()
-                    .text_xl()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(label(heading)),
-            )
+            .gap_2()
+            .px_5()
+            .py_3()
+            .border_t_1()
+            .border_color(rgb(c.line))
+            .bg(rgb(c.surface))
             .child(
                 div()
                     .text_sm()
                     .text_color(rgb(c.muted))
-                    .child(label(match self.save {
-                        Save::Pending => "saving",
-                        Save::Failed => "saveFailed",
-                        Save::Conflict(_) => "editConflict",
-                        Save::Idle if state.recovered => "recovered",
-                        Save::Idle => "autoSave",
-                    })),
+                    .child(label(status)),
             );
-        if let Save::Conflict(value) = self.save {
-            panel =
-                panel.child(
+        let blocked = matches!(self.save, Save::Pending);
+        if let Some(req) = conflict {
+            footer =
+                footer.child(
                     div()
                         .flex()
                         .gap_2()
                         .child(button("reload", false, c).child(label("reload")).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.edit(EditRequest::Reload, cx);
-                            }),
+                            cx.listener(|this, _, _, cx| this.edit(EditRequest::Reload, cx)),
                         ))
                         .child(
                             button("overwrite", true, c)
                                 .child(label("overwrite"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.edit(
-                                        EditRequest::Set {
-                                            expected: None,
-                                            value,
-                                        },
-                                        cx,
-                                    );
+                                    let latest = match &req {
+                                        EditRequest::Change { patch, .. }
+                                            if matches!(
+                                                patch.action,
+                                                Action::Put(_) | Action::Capsule { .. }
+                                            ) =>
+                                        {
+                                            this.form.as_ref().map(|f| EditRequest::Change {
+                                                patch: Arc::new(f.change(cx)),
+                                                overwrite: true,
+                                            })
+                                        }
+                                        EditRequest::Hotkeys { .. } => {
+                                            this.keys.as_ref().map(|k| k.request(true, cx))
+                                        }
+                                        _ => None,
+                                    };
+                                    this.edit(latest.unwrap_or_else(|| req.clone()), cx);
                                 })),
                         ),
                 );
+        } else if self.keys.is_some() && !matches!(self.save, Save::Pending) {
+            footer = footer.child(self.key_actions(c, cx));
+        } else if let Some(f) = &self.form {
+            footer = footer.child(self.form_actions(f, c, cx));
         }
+        let mut panel = div()
+            .id((
+                "panel",
+                if editing {
+                    SECTIONS.len()
+                } else {
+                    self.section as usize
+                },
+            ))
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_5()
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(label(heading)),
+            );
         for (i, action) in data_logic::config::hotkey::Action::ALL
             .into_iter()
             .enumerate()
         {
             if self.conflicts & (1 << i) != 0 {
-                let (combo, field) = action.binding(&settings.hotkeys);
+                let (combo, _) = action.binding(&settings.hotkeys);
                 panel = panel.child(div().text_color(rgb(c.accent)).child(format!(
                     "{} · {} · {} · {}",
                     label("conflict"),
-                    field,
+                    label(keys::NAMES[i]),
                     combo.unwrap_or_default(),
                     label("alternatives")
                 )));
             }
         }
-        match self.section {
-            Section::General => {
-                panel = panel.child(self.choices(
-                    c,
-                    settings,
-                    "language",
-                    &[
-                        ("system", Language(data_logic::config::Language::System)),
-                        ("zh", Language(data_logic::config::Language::ZhCn)),
-                        ("en", Language(data_logic::config::Language::EnUs)),
-                    ],
-                    cx,
-                ));
-                let mut capsules = card(c, "capsules");
-                for (i, category) in state.config.categories.iter().enumerate() {
-                    capsules = capsules.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(glyph(super::orbit::category_icon(category, i), c.accent))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .truncate()
-                                    .child(labels::category(category).to_owned()),
-                            )
-                            .child(div().text_color(rgb(c.muted)).child((i + 1).to_string())),
-                    );
-                }
-                panel = panel.child(capsules);
-            }
-            Section::Appearance => {
-                panel = panel
-                    .child(self.choices(
+        if blocked && editing {
+            panel = panel.child(label("saving"));
+        } else if let Some(form) = &self.form {
+            panel = panel.child(form.render(c, cx));
+        } else {
+            match self.section {
+                Section::General => {
+                    panel = panel.child(self.choices(
                         c,
                         settings,
-                        "colorMode",
+                        "language",
                         &[
-                            ("system", Mode(ThemeMode::System)),
-                            ("light", Mode(ThemeMode::Light)),
-                            ("dark", Mode(ThemeMode::Dark)),
-                        ],
-                        cx,
-                    ))
-                    .child(self.choices(
-                        c,
-                        settings,
-                        "accent",
-                        &[
-                            ("blue", Accent(ThemeAccent::Blue)),
-                            ("violet", Accent(ThemeAccent::Violet)),
-                            ("emerald", Accent(ThemeAccent::Emerald)),
-                            ("amber", Accent(ThemeAccent::Amber)),
-                            ("rose", Accent(ThemeAccent::Rose)),
-                            ("slate", Accent(ThemeAccent::Slate)),
-                        ],
-                        cx,
-                    ))
-                    .child(self.choices(
-                        c,
-                        settings,
-                        "motion",
-                        &[
-                            ("systemMotion", Motion(ReducedMotion::System)),
-                            ("allow", Motion(ReducedMotion::Allow)),
-                            ("reduce", Motion(ReducedMotion::Reduce)),
+                            ("system", Language(data_logic::config::Language::System)),
+                            ("zh", Language(data_logic::config::Language::ZhCn)),
+                            ("en", Language(data_logic::config::Language::EnUs)),
                         ],
                         cx,
                     ));
+                    let mut capsules = card(c, "capsules");
+                    for (i, category) in state.config.categories.iter().enumerate() {
+                        capsules = capsules.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(glyph(super::orbit::category_icon(category, i), c.accent))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .truncate()
+                                        .child(labels::category(category).to_owned()),
+                                )
+                                .child(div().text_color(rgb(c.muted)).child((i + 1).to_string()))
+                                .child(button(("capsule", i), false, c).child(label("edit")).when(
+                                    !locked,
+                                    |d| {
+                                        let base = state.config.clone();
+                                        d.on_click(cx.listener(move |this, _, w, cx| {
+                                            this.form = Some(Form::open(
+                                                base.clone(),
+                                                &base.categories[i],
+                                                None,
+                                                w,
+                                                cx,
+                                            ));
+                                            this.save = Save::Idle;
+                                            cx.notify();
+                                        }))
+                                    },
+                                )),
+                        );
+                    }
+                    panel = panel.child(capsules);
+                }
+                Section::Hotkeys => {
+                    panel = panel.child(self.keys_page(editor::Hotkeys::read(settings), c, cx));
+                }
+                Section::Appearance => {
+                    panel = panel
+                        .child(self.choices(
+                            c,
+                            settings,
+                            "colorMode",
+                            &[
+                                ("system", Mode(ThemeMode::System)),
+                                ("light", Mode(ThemeMode::Light)),
+                                ("dark", Mode(ThemeMode::Dark)),
+                            ],
+                            cx,
+                        ))
+                        .child(self.choices(
+                            c,
+                            settings,
+                            "accent",
+                            &[
+                                ("blue", Accent(ThemeAccent::Blue)),
+                                ("violet", Accent(ThemeAccent::Violet)),
+                                ("emerald", Accent(ThemeAccent::Emerald)),
+                                ("amber", Accent(ThemeAccent::Amber)),
+                                ("rose", Accent(ThemeAccent::Rose)),
+                                ("slate", Accent(ThemeAccent::Slate)),
+                            ],
+                            cx,
+                        ))
+                        .child(self.choices(
+                            c,
+                            settings,
+                            "motion",
+                            &[
+                                ("systemMotion", Motion(ReducedMotion::System)),
+                                ("allow", Motion(ReducedMotion::Allow)),
+                                ("reduce", Motion(ReducedMotion::Reduce)),
+                            ],
+                            cx,
+                        ));
+                }
+                Section::Files | Section::Websites | Section::Applications | Section::Terminal => {
+                    let index = self.section as usize - 1;
+                    panel = panel.child(self.list(state.config.clone(), index, c, locked, cx));
+                }
             }
         }
         div()
@@ -392,6 +590,180 @@ impl Render for Settings {
                 }
             })
             .child(sidebar)
-            .child(panel)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(panel)
+                    .child(footer),
+            )
+    }
+}
+
+impl Settings {
+    fn list(
+        &self,
+        base: Arc<Config>,
+        index: usize,
+        c: Palette,
+        locked: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let cat = &base.categories[index];
+        let category = cat.id;
+        let entries: Vec<_> = cat
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.id().is_some() && !item.is_system())
+            .collect();
+        let mut list = div().flex().flex_col().gap_3().flex_none().child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(glyph(super::orbit::category_icon(cat, index), c.accent))
+                .child(
+                    div()
+                        .flex_1()
+                        .truncate()
+                        .child(labels::category(cat).to_owned()),
+                )
+                .child(
+                    button("add", true, c)
+                        .child(label("add"))
+                        .when(!locked, |d| {
+                            let base = base.clone();
+                            d.on_click(cx.listener(move |this, _, w, cx| {
+                                this.form = Some(Form::open(
+                                    base.clone(),
+                                    &base.categories[index],
+                                    editor::new_item(category),
+                                    w,
+                                    cx,
+                                ));
+                                this.save = Save::Idle;
+                                cx.notify();
+                            }))
+                        }),
+                ),
+        );
+        if entries.is_empty() {
+            return list.child(card(c, "emptyTitle").child(label("addFirst")));
+        }
+        for (i, &(slot, item)) in entries.iter().enumerate() {
+            let Some(id) = item.id() else { continue };
+            let (target, admin) = match item {
+                Item::Folder { path, .. } => (path.as_str(), false),
+                Item::Url { url, .. } => (url.as_str(), false),
+                Item::App {
+                    target,
+                    aumid,
+                    run_as_admin,
+                    ..
+                } => (
+                    target.as_deref().or(aumid.as_deref()).unwrap_or_default(),
+                    *run_as_admin,
+                ),
+                Item::Command {
+                    shell,
+                    run_as_admin,
+                    ..
+                } => (shell.as_str(), *run_as_admin),
+                _ => continue,
+            };
+            let mut actions = div().flex().items_center().gap_2().child(
+                div()
+                    .flex_1()
+                    .text_xs()
+                    .text_color(rgb(c.muted))
+                    .child(label(if item.enabled() {
+                        "enabled"
+                    } else {
+                        "disabledItem"
+                    }))
+                    .when(admin, |d| d.child(label("adminBadge"))),
+            );
+            for (key, j) in [("moveUp", i.checked_sub(1)), ("moveDown", Some(i + 1))] {
+                let neighbor = j.and_then(|j| entries.get(j)).and_then(|(_, it)| it.id());
+                let mut control = button((key, i), false, c).child(label(key));
+                if let Some(other) = neighbor.filter(|_| !locked) {
+                    let patch = Arc::new(Change {
+                        base: base.clone(),
+                        category,
+                        action: Action::Move {
+                            id: id.to_owned(),
+                            neighbor: other.to_owned(),
+                        },
+                    });
+                    control = control.on_click(cx.listener(move |this, _, _, cx| {
+                        this.edit(
+                            EditRequest::Change {
+                                patch: patch.clone(),
+                                overwrite: false,
+                            },
+                            cx,
+                        );
+                    }));
+                } else {
+                    control = control.opacity(0.35);
+                }
+                actions = actions.child(control);
+            }
+            let snapshot = base.clone();
+            actions = actions.child(button(("edit", i), false, c).child(label("edit")).when(
+                !locked,
+                |d| {
+                    d.on_click(cx.listener(move |this, _, w, cx| {
+                        let cat = &snapshot.categories[index];
+                        this.form = Some(Form::open(
+                            snapshot.clone(),
+                            cat,
+                            Some(cat.items[slot].clone()),
+                            w,
+                            cx,
+                        ));
+                        this.save = Save::Idle;
+                        cx.notify();
+                    }))
+                },
+            ));
+            list = list.child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .rounded_lg()
+                    .bg(rgb(c.surface))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(glyph(index, c.accent))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(item.name().unwrap_or_default().to_owned()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_sm()
+                            .text_color(rgb(c.muted))
+                            .child(target.to_owned()),
+                    )
+                    .child(actions),
+            );
+        }
+        list
     }
 }

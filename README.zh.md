@@ -6,7 +6,7 @@
 
 [决策清单](DECISIONS.md) · [运行时架构](docs/ARCHITECTURE.md) · [交互设计](docs/UX.md) · [路线图](docs/ROADMAP.md) · [English README](README.md)
 
-> **Phase 3B 设置编辑器开发中。** 已支持保存语言、明暗模式、强调色和动画偏好。尚未发布。
+> **Phase 3B 设置编辑器开发中。** 已支持编辑胶囊、四类条目、快捷键、语言和外观。条目启动仍处于预览阶段。尚未发布。
 
 [四态设计稿](docs/assets/ring-phase3a.svg) · [Windows 原型手测](docs/PHASE-3B-SMOKE.md)
 

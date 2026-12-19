@@ -21,7 +21,7 @@
 | [Phase 1b 验收与交接](PHASE-1-CLOSEOUT.md) | 三项结论、延期理由、失败处理和复测时间 |
 | [Phase 2 首版手测](PHASE-2-SMOKE.md) | 便携包、启动、托盘、接管、配置和单实例 |
 | [Phase 3A 星环原型](PHASE-3A-SMOKE.md) | 两轮录屏反馈及原型操作 |
-| [Phase 3B 设置编辑器](PHASE-3B-SMOKE.md) | 扫光、搜索过渡、语言和外观保存 |
+| [Phase 3B 设置编辑器](PHASE-3B-SMOKE.md) | 星环、输入、四类条目、快捷键和偏好保存 |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | 单进程 Rust + GPUI、双窗口、钩子线程、模块、进程内接口、失效模式、性能预算 |
 | [`DEVELOPMENT.md`](DEVELOPMENT.md) | 阶段计划、日常工作流、分支/提交、AI 协作、验证、完成定义 |
 | [`DEVELOPMENT-ISSUES.md`](DEVELOPMENT-ISSUES.md) | Phase 0 设计审查问题清单（2026-10-26 全部结案，含去向） |

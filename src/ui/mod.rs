@@ -1,3 +1,4 @@
+mod input;
 mod orbit;
 pub mod settings;
 pub mod view;
