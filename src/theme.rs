@@ -1,5 +1,9 @@
 use data_logic::config::{ThemeAccent, ThemeMode, ThemeSettings};
 
+pub const GLINT: u32 = 0xffffff;
+pub const CARD_RADIUS: f32 = 15.;
+pub const CONTROL_RADIUS: f32 = 9.;
+
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub dark: bool,

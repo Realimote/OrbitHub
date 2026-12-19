@@ -50,6 +50,7 @@ name = "OrbitHub"
 path = "src/main.rs"
 
 [dependencies]
+url = "2"
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
@@ -63,7 +64,7 @@ thiserror.workspace = true
 flume.workspace = true
 gpui.workspace = true
 raw-window-handle.workspace = true
-windows.workspace = true
+windows = { workspace = true, features = ["Win32_System_Registry"] }
 windows-core.workspace = true
 
 [dev-dependencies]

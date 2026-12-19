@@ -9,7 +9,7 @@
 | Phase 0 | 产品/架构/交互设计、决策清单、两张图 | ✅ 完成（2026-10-25）；审查修订（2026-10-26） |
 | Phase 1 | 技术 spike：1a Linux 准备 → 1b-0 栈决策 → 1b 钩子、透明窗、provider 与图标 | [已结案并交接](PHASE-1-CLOSEOUT.md)（2026-12-18） |
 | Phase 2 | Rust + GPUI 脚手架、CI、配置、i18n、托盘 | 补验中 |
-| Phase 3 | v0.1 功能（六胶囊、搜索、设置、终端） | [3B 设置编辑器进行中](PHASE-3B-SMOKE.md) |
+| Phase 3 | v0.1 功能（六胶囊、搜索、设置、终端） | [3C 启动与外观待实机验证](PHASE-3C-SMOKE.md) |
 | Phase 4 | 加固、性能、安装包、手测矩阵 | 计划 |
 | v0.2 | 自动更新、Windows Search、拖拽、recents/pin 等 | backlog |
 | Android | 独立仓库/技术栈 | 未来 |

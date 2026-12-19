@@ -1,6 +1,7 @@
 //! Preferences save immediately. Category and item drafts require explicit save.
 mod form;
 mod keys;
+mod style;
 use super::orbit::{glyph, tint};
 use crate::editor::{self, Action, Change};
 use crate::{
@@ -14,9 +15,10 @@ use data_logic::config::{ReducedMotion, ThemeAccent, ThemeMode};
 use form::Form;
 use gpui::{
     div, prelude::*, px, rgb, size, AsyncApp, Bounds, Div, FocusHandle, FontWeight, KeyDownEvent,
-    Stateful, Window, WindowBounds, WindowHandle, WindowOptions,
+    Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::sync::Arc;
+use style::{button, card, primary};
 
 #[derive(Default)]
 pub struct Session(Option<WindowHandle<Settings>>);
@@ -61,7 +63,7 @@ impl Session {
             return Ok(());
         }
         let bounds = cx
-            .update(|app| Bounds::centered(None, size(px(810.), px(640.)), app))
+            .update(|app| Bounds::centered(None, size(px(890.), px(706.)), app))
             .map_err(|e| e.to_string())?;
         let options = WindowOptions {
             window_min_size: Some(size(px(590.), px(400.))),
@@ -118,14 +120,14 @@ enum Section {
     Appearance,
 }
 
-const SECTIONS: [(&str, Section); 7] = [
-    ("general", Section::General),
-    ("filesPage", Section::Files),
-    ("websitesPage", Section::Websites),
-    ("appsPage", Section::Applications),
-    ("terminalPage", Section::Terminal),
-    ("hotkeys", Section::Hotkeys),
-    ("appearance", Section::Appearance),
+const SECTIONS: [(&str, Section, usize, &str); 7] = [
+    ("general", Section::General, 5, "generalIntro"),
+    ("filesPage", Section::Files, 0, "filesIntro"),
+    ("websitesPage", Section::Websites, 1, "websitesIntro"),
+    ("appsPage", Section::Applications, 2, "appsIntro"),
+    ("terminalPage", Section::Terminal, 3, "terminalIntro"),
+    ("hotkeys", Section::Hotkeys, 6, "keysIntro"),
+    ("appearance", Section::Appearance, 7, "appearanceIntro"),
 ];
 
 fn issue_label(code: IssueCode) -> &'static str {
@@ -142,6 +144,7 @@ fn issue_label(code: IssueCode) -> &'static str {
 enum Save {
     Idle,
     Pending,
+    Testing,
     Failed,
     Conflict(EditRequest),
     Feedback(&'static str),
@@ -154,40 +157,6 @@ struct Settings {
     save: Save,
     form: Option<Form>,
     keys: Option<keys::Keys>,
-}
-
-fn button(key: impl Into<gpui::ElementId>, selected: bool, c: Palette) -> Stateful<Div> {
-    div()
-        .id(key)
-        .tab_index(0)
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .h(px(36.))
-        .flex_none()
-        .px_3()
-        .rounded_md()
-        .cursor_pointer()
-        .border_1()
-        .border_color(rgb(if selected { c.accent } else { c.line }))
-        .bg(tint(c.surface, c.accent, if selected { 0.14 } else { 0. }))
-        .hover(move |s| s.bg(tint(c.surface, c.accent, 0.19)))
-        .focus(move |s| s.border_2().border_color(rgb(c.ink)))
-}
-
-fn card(c: Palette, title: &'static str) -> Div {
-    div()
-        .flex_none()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .p_4()
-        .rounded_lg()
-        .bg(rgb(c.surface))
-        .border_1()
-        .border_color(rgb(c.line))
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(label(title)))
 }
 
 impl Settings {
@@ -298,27 +267,34 @@ impl Render for Settings {
             .flex_none()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_4()
-            .w(px(178.))
+            .gap_1()
+            .p_3()
+            .w(px(188.))
             .h_full()
+            .border_r_1()
+            .border_color(rgb(c.line))
             .bg(rgb(c.surface))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .py_3()
-                    .child(glyph(5, c.accent))
-                    .child(div().font_weight(FontWeight::BOLD).child(label("app"))),
-            );
+            .child(style::brand(c));
         let editing = self.form.is_some() || self.keys.is_some();
         let locked = editing || matches!(self.save, Save::Pending | Save::Conflict(_));
-        for (key, section) in SECTIONS {
+        for (key, section, icon, _) in SECTIONS {
+            if matches!(section, Section::Files | Section::Hotkeys) {
+                sidebar = sidebar.child(
+                    div()
+                        .mt_3()
+                        .mb_1()
+                        .px_3()
+                        .text_xs()
+                        .text_color(rgb(c.muted))
+                        .child(label(if section == Section::Files {
+                            "navShortcuts"
+                        } else {
+                            "navPreferences"
+                        })),
+                );
+            }
             sidebar = sidebar.child(
-                button(key, self.section == section, c)
-                    .justify_start()
-                    .child(label(key))
+                style::nav(key, icon, self.section == section, c)
                     .when(locked && self.section != section, |d| d.opacity(0.55))
                     .when(!locked, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
@@ -329,21 +305,20 @@ impl Render for Settings {
                     }),
             );
         }
-        sidebar = sidebar
-            .child(div().flex_1())
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(c.muted))
-                    .child(label("preview")),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(c.muted))
-                    .child(env!("CARGO_PKG_VERSION")),
-            );
-        let heading = SECTIONS[self.section as usize].0;
+        sidebar = sidebar.child(div().flex_1()).child(
+            div()
+                .px_2()
+                .py_3()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_xs()
+                .text_color(rgb(c.muted))
+                .child(div().size(px(6.)).rounded_full().bg(rgb(c.accent)))
+                .child(label("preview"))
+                .child(env!("CARGO_PKG_VERSION")),
+        );
+        let (heading, _, _, intro) = SECTIONS[self.section as usize];
         let conflict = match &self.save {
             Save::Conflict(req) => Some(req.clone()),
             Save::Pending => None,
@@ -366,6 +341,7 @@ impl Render for Settings {
         } else {
             match self.save {
                 Save::Pending => "saving",
+                Save::Testing => "testing",
                 Save::Failed => "saveFailed",
                 Save::Feedback(key) => key,
                 _ if state.recovered => "recovered",
@@ -451,9 +427,20 @@ impl Render for Settings {
             .p_5()
             .child(
                 div()
-                    .text_xl()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(label(heading)),
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .mb_2()
+                    .child(
+                        div()
+                            .text_size(px(24.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(label(heading)),
+                    )
+                    .when(!editing, |d| {
+                        d.child(div().text_sm().text_color(rgb(c.muted)).child(label(intro)))
+                    }),
             );
         for (i, action) in data_logic::config::hotkey::Action::ALL
             .into_iter()
@@ -495,14 +482,14 @@ impl Render for Settings {
                                 .flex()
                                 .items_center()
                                 .gap_3()
-                                .child(glyph(super::orbit::category_icon(category, i), c.accent))
+                                .child(style::tile(c, super::orbit::category_icon(category, i)))
                                 .child(
                                     div()
                                         .flex_1()
                                         .truncate()
                                         .child(labels::category(category).to_owned()),
                                 )
-                                .child(div().text_color(rgb(c.muted)).child((i + 1).to_string()))
+                                .child(style::keycap(c, (i + 1).to_string()))
                                 .child(button(("capsule", i), false, c).child(label("edit")).when(
                                     !locked,
                                     |d| {
@@ -632,25 +619,44 @@ impl Settings {
                         .truncate()
                         .child(labels::category(cat).to_owned()),
                 )
-                .child(
-                    button("add", true, c)
-                        .child(label("add"))
-                        .when(!locked, |d| {
-                            let base = base.clone();
-                            d.on_click(cx.listener(move |this, _, w, cx| {
-                                this.form = Some(Form::open(
-                                    base.clone(),
-                                    &base.categories[index],
-                                    editor::new_item(category),
-                                    w,
-                                    cx,
-                                ));
-                                this.save = Save::Idle;
-                                cx.notify();
-                            }))
-                        }),
-                ),
+                .child(primary("add", c).child(label("add")).when(!locked, |d| {
+                    let base = base.clone();
+                    d.on_click(cx.listener(move |this, _, w, cx| {
+                        this.form = Some(Form::open(
+                            base.clone(),
+                            &base.categories[index],
+                            editor::new_item(category),
+                            w,
+                            cx,
+                        ));
+                        this.save = Save::Idle;
+                        cx.notify();
+                    }))
+                })),
         );
+        if self.section == Section::Terminal {
+            let snapshot = base.clone();
+            list = list.child(
+                button("addTerminals", false, c)
+                    .child(label("addTerminals"))
+                    .when(!locked, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            let patch = Change {
+                                base: snapshot.clone(),
+                                category,
+                                action: Action::AddTerminals,
+                            };
+                            this.edit(
+                                EditRequest::Change {
+                                    patch: Arc::new(patch),
+                                    overwrite: false,
+                                },
+                                cx,
+                            );
+                        }))
+                    }),
+            );
+        }
         if entries.is_empty() {
             return list.child(card(c, "emptyTitle").child(label("addFirst")));
         }
@@ -675,7 +681,7 @@ impl Settings {
                 } => (shell.as_str(), *run_as_admin),
                 _ => continue,
             };
-            let mut actions = div().flex().items_center().gap_2().child(
+            let mut actions = div().flex().flex_wrap().items_center().gap_2().child(
                 div()
                     .flex_1()
                     .text_xs()
@@ -732,20 +738,15 @@ impl Settings {
                 },
             ));
             list = list.child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
+                style::panel_card(c)
                     .gap_2()
-                    .p_3()
-                    .rounded_lg()
-                    .bg(rgb(c.surface))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(glyph(index, c.accent))
+                            .child(style::tile(c, index))
+                            .when(admin, |d| d.child(glyph(9, c.accent)))
                             .child(
                                 div()
                                     .flex_1()

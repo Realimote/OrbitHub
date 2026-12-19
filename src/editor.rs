@@ -15,6 +15,7 @@ pub enum Action {
     Capsule { name: Option<String>, icon: Icon },
     Put(Box<Item>),
     Delete(String),
+    AddTerminals,
     Move { id: String, neighbor: String },
 }
 
@@ -78,6 +79,35 @@ pub fn new_item(category: CategoryId) -> Option<Item> {
     })
 }
 
+/// Seed new profiles once. Existing profiles opt in, preserving custom and disabled items.
+pub fn add_terminals(items: &mut Vec<Item>) {
+    for elevated in [false, true] {
+        for (kind, key) in [(Shell::Cmd, "cmd"), (Shell::Powershell, "powershell")] {
+            if items.iter().any(|item| {
+                matches!(item, Item::Command {
+                shell, args, cwd: None, run_as_admin, ..
+            } if *shell == kind && args.is_empty() && *run_as_admin == elevated)
+            }) {
+                continue;
+            }
+            if let Some(mut item) = new_item(CategoryId::Terminal) {
+                if let Item::Command {
+                    name,
+                    shell,
+                    run_as_admin,
+                    ..
+                } = &mut item
+                {
+                    *name = crate::labels::label(key).to_owned();
+                    *shell = kind;
+                    *run_as_admin = elevated;
+                }
+                items.push(item);
+            }
+        }
+    }
+}
+
 fn locate(items: &[Item], id: &str) -> Option<usize> {
     items.iter().position(|i| i.id() == Some(id))
 }
@@ -102,6 +132,7 @@ impl Change {
             Action::Capsule { .. } => old.name != now.name || old.icon != now.icon,
             Action::Put(item) => item.id().is_none_or(changed),
             Action::Delete(id) => changed(id),
+            Action::AddTerminals => false,
             Action::Move { .. } => !old
                 .items
                 .iter()
@@ -154,6 +185,8 @@ impl Change {
                     items.push(*item.clone());
                 }
             }
+            Action::AddTerminals if cat.id == CategoryId::Terminal => add_terminals(items),
+            Action::AddTerminals => return Err(EditError::Unavailable),
             Action::Delete(id) => {
                 if let Some(i) = locate(items, id) {
                     items.remove(i);

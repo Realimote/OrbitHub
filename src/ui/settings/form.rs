@@ -1,5 +1,5 @@
 //! Dedicated detail page. Text stays local until the user saves.
-use super::{button, card, Save, Settings};
+use super::{button, card, primary, style, Save, Settings};
 use crate::{
     config::EditRequest,
     editor::{Action, Change},
@@ -361,9 +361,31 @@ impl Form {
                 .child(toggle("admin", self.admin, c, cx, |f| f.admin = !f.admin));
         }
         if self.item.is_some() {
-            body = body.child(toggle("enabled", self.enabled, c, cx, |f| {
-                f.enabled = !f.enabled
-            }));
+            body = body
+                .child(toggle("enabled", self.enabled, c, cx, |f| {
+                    f.enabled = !f.enabled
+                }))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(gpui::rgb(c.muted))
+                        .child(label("testHint")),
+                );
+            if matches!(
+                self.item.as_deref(),
+                Some(Item::App {
+                    target: None,
+                    aumid: Some(_),
+                    ..
+                })
+            ) {
+                body = body.child(
+                    div()
+                        .text_xs()
+                        .text_color(gpui::rgb(c.muted))
+                        .child(label("appIdHelp")),
+                );
+            }
         }
         body
     }
@@ -379,7 +401,7 @@ fn toggle(
     button(key, selected, c)
         .justify_between()
         .child(label(key))
-        .child(label(if selected { "on" } else { "off" }))
+        .child(style::switch(c, selected))
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Some(f) = &mut this.form {
                 flip(f);
@@ -391,13 +413,13 @@ fn toggle(
 impl Settings {
     pub(super) fn form_actions(&self, form: &Form, c: Palette, cx: &mut Context<Self>) -> Div {
         let mut row = div().flex().flex_wrap().gap_2().flex_none();
-        if matches!(self.save, Save::Pending) {
+        if matches!(self.save, Save::Pending | Save::Testing) {
             return row;
         }
         if form.delete {
             return row
                 .child(
-                    button("confirmDelete", true, c)
+                    primary("confirmDelete", c)
                         .child(label("confirmDelete"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(f) = &this.form {
@@ -431,7 +453,7 @@ impl Settings {
         }
         row = row
             .child(
-                button("save", true, c)
+                primary("save", c)
                     .child(label("save"))
                     .on_click(cx.listener(|this, _, _, cx| this.submit(false, cx))),
             )
@@ -450,6 +472,18 @@ impl Settings {
                         cx.notify();
                     })),
             );
+        if form.item.is_some() {
+            row = row.child(
+                button("testLaunch", false, c)
+                    .when(form.admin, |d| d.child(glyph(9, c.accent)))
+                    .child(label(if form.admin {
+                        "testAdmin"
+                    } else {
+                        "testLaunch"
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| this.test_launch(cx))),
+            );
+        }
         if let Some(id) = form.item.as_deref().and_then(Item::id) {
             if form
                 .base
@@ -472,25 +506,43 @@ impl Settings {
         row
     }
 
+    fn test_launch(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.save, Save::Testing | Save::Pending | Save::Conflict(_)) {
+            return;
+        }
+        let Some(form) = &self.form else { return };
+        let patch = form.change(cx);
+        if let Err(key) = check_fields(&patch) {
+            self.save = Save::Feedback(key);
+            cx.notify();
+            return;
+        }
+        let Action::Put(item) = patch.action else {
+            return;
+        };
+        self.save = Save::Testing;
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let outcome = crate::runtime::launch(crate::launch::Request::Test(item)).await;
+            let _ = view.update(cx, |this, cx| {
+                if matches!(this.save, Save::Testing) {
+                    this.save = Save::Feedback(crate::launch::feedback(&outcome));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn submit(&mut self, check: bool, cx: &mut Context<Self>) {
         let Some(f) = &self.form else { return };
         let patch = Arc::new(f.change(cx));
         if check {
-            let mut candidate = (*patch.base).clone();
-            let message = if patch.apply(&mut candidate, false).is_err() {
-                "saveFailed"
-            } else {
-                let report = config::validate(&candidate, &config::ValidationContext::empty());
-                let error = report.errors().next().map(|e| e.code);
-                if let Some(code) = error {
-                    super::issue_label(code)
-                } else if patch.duplicate(&candidate) {
-                    "duplicateTarget"
-                } else {
-                    "checkOk"
-                }
-            };
-            self.save = Save::Feedback(message);
+            self.save = Save::Feedback(match check_fields(&patch) {
+                Ok(true) => "duplicateTarget",
+                Ok(false) => "checkOk",
+                Err(key) => key,
+            });
             cx.notify();
         } else {
             self.edit(
@@ -502,4 +554,16 @@ impl Settings {
             );
         }
     }
+}
+
+fn check_fields(patch: &Change) -> Result<bool, &'static str> {
+    let mut candidate = (*patch.base).clone();
+    patch
+        .apply(&mut candidate, false)
+        .map_err(|_| "saveFailed")?;
+    let report = config::validate(&candidate, &config::ValidationContext::empty());
+    if let Some(error) = report.errors().next() {
+        return Err(super::issue_label(error.code));
+    }
+    Ok(patch.duplicate(&candidate))
 }

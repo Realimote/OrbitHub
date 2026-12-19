@@ -1,4 +1,4 @@
-use super::{button, card, Save, Settings};
+use super::{button, card, primary, style, Save, Settings};
 use crate::{
     config::EditRequest, editor::Hotkeys, labels::label, theme::Palette, ui::input::Input,
 };
@@ -57,7 +57,7 @@ impl Settings {
                     button(key, active, c)
                         .justify_between()
                         .child(label(key))
-                        .child(label(if active { "on" } else { "off" }))
+                        .child(style::switch(c, active))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(k) = &mut this.keys {
                                 if key == "tapWin" {
@@ -104,16 +104,15 @@ impl Settings {
                 );
             }
             for (key, binding) in NAMES.into_iter().zip(&current.bindings) {
-                body = body.child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .child(label(key))
-                        .child(binding.clone().unwrap_or_else(|| label("unbound").into())),
-                );
+                body = body.child(div().flex().justify_between().child(label(key)).child(
+                    style::keycap(
+                        c,
+                        binding.clone().unwrap_or_else(|| label("unbound").into()),
+                    ),
+                ));
             }
             body.child(
-                button("editKeys", true, c)
+                primary("editKeys", c)
                     .child(label("edit"))
                     .on_click(cx.listener(move |this, _, w, cx| {
                         this.keys = Some(Keys::open(current.clone(), w, cx));
@@ -128,7 +127,7 @@ impl Settings {
             .flex()
             .gap_2()
             .child(
-                button("save", true, c)
+                primary("save", c)
                     .child(label("save"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(keys) = &this.keys {

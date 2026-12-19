@@ -255,7 +255,9 @@ fn pump(mut hooks: Hooks, stopped: &AtomicBool) {
                 diagnostic!(warn,"gpui-window: hook refresh failed (keyboard: {:?}, mouse: {:?}); retrying in 60s", keyboard.as_ref().err(), mouse.as_ref().err());
                 if !refresh_failed {
                     with_context(|context| {
-                        let _ = context.commands.try_send(Command::HookRefreshFailed);
+                        let _ = context
+                            .commands
+                            .try_send(Command::Notice("hotkey", "retry"));
                     });
                 }
             } else {

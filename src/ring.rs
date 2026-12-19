@@ -14,6 +14,44 @@ const HOLD_SECONDS: f32 = 0.08;
 const FADE_SECONDS: f32 = 0.20;
 pub const RELEASE_SECONDS: f32 = DIM_SECONDS + HOLD_SECONDS + FADE_SECONDS;
 pub const SWEEP_INSET: f32 = 9.;
+pub const CHILD_STAGGER: f32 = 0.02;
+pub const SELECTED_RADIUS: f32 = 21.;
+
+#[derive(Default)]
+pub struct SettingsTransition(f32);
+
+impl SettingsTransition {
+    /// Reverse the same stagger on exit, including mid-flight changes of page.
+    pub fn advance(&mut self, open: bool, dt: f32) -> [f32; 2] {
+        const TRAVEL: f32 = 0.18;
+        self.0 = (self.0 + if open { dt } else { -dt }).clamp(0., TRAVEL + CHILD_STAGGER);
+        [0., CHILD_STAGGER].map(|delay| {
+            let t = ((self.0 - delay) / TRAVEL).clamp(0., 1.);
+            t * t * (3. - 2. * t)
+        })
+    }
+}
+
+/// Local arc anchored to the moving Settings pill, including during search.
+#[derive(Clone, Copy)]
+pub struct SettingsOrbit {
+    pub center: (f32, f32),
+    pub progress: [f32; 2],
+}
+
+impl SettingsOrbit {
+    /// Sample the arc from Windows (0) to Orbit Hub (1). Interpolating the
+    /// stagger along it keeps both endpoints attached to their buttons.
+    pub fn point(self, fraction: f32) -> (f32, f32) {
+        let (x, y) = self.center;
+        let axis = (y - MID).atan2(x - MID);
+        let [first, last] = self.progress;
+        let t = first + (last - first) * fraction;
+        let radius = 78. * t;
+        let angle = axis + (1. - 2. * fraction) * (60. + 20. * t).to_radians();
+        (x + radius * angle.cos(), y + radius * angle.sin())
+    }
+}
 
 /// Both directions share one timeline so an interrupted switch reverses in place.
 #[derive(Default)]
@@ -137,17 +175,21 @@ impl Children {
     }
 }
 
+pub fn settings_names() -> [&'static str; 2] {
+    [
+        crate::labels::label("windowsSettings"),
+        crate::labels::label("title"),
+    ]
+}
+
 pub fn entries(category: &Category) -> Vec<&str> {
     if category.id == CategoryId::Settings {
-        return vec![
-            crate::labels::label("windowsSettings"),
-            crate::labels::label("title"),
-        ];
+        return settings_names().to_vec();
     }
     category
         .items
         .iter()
-        .filter(|item| item.enabled())
+        .filter(crate::launch::visible)
         .filter_map(|item| item.name())
         .collect()
 }
@@ -156,6 +198,69 @@ pub fn entries(category: &Category) -> Vec<&str> {
 mod tests {
     use super::*;
     use crate::layout::capsule_centers;
+
+    #[test]
+    fn settings_satellites_mirror_across_the_parent_axis_and_clear_the_ring() {
+        let centers = capsule_centers(MID * 2., RING_RADIUS_RATIO);
+        let slot = CategoryId::ALL
+            .iter()
+            .position(|id| *id == CategoryId::Settings)
+            .unwrap();
+        let (x, y) = centers[slot];
+        let orbit = SettingsOrbit {
+            center: (x, y),
+            progress: [1.; 2],
+        };
+        let (wx, wy) = orbit.point(0.);
+        let (hx, hy) = orbit.point(1.);
+        assert!(wy < y && hy > y);
+        let (ax, ay) = ((x - MID) / RADIUS, (y - MID) / RADIUS);
+        // The chord is perpendicular to the axis, with its midpoint on it.
+        assert!(((wx - hx) * ax + (wy - hy) * ay).abs() < 0.001);
+        assert!(((wx + hx - 2. * x) * ay - (wy + hy - 2. * y) * ax).abs() < 0.001);
+        for (sx, sy) in [(wx, wy), (hx, hy)] {
+            assert!((sx - MID).hypot(sy - MID) > RADIUS + SELECTED_RADIUS);
+            assert!(((sx - x).hypot(sy - y) - 78.).abs() < 0.001);
+            for (i, (cx, cy)) in centers.into_iter().enumerate() {
+                let (w, h) = pill_size(i, 1.);
+                let dx = ((sx - cx).abs() - w / 2.).max(0.);
+                let dy = ((sy - cy).abs() - h / 2.).max(0.);
+                assert!(dx.hypot(dy) > SELECTED_RADIUS);
+            }
+        }
+    }
+
+    #[test]
+    fn settings_motion_staggers_reverses_and_fits_the_window() {
+        let mut motion = SettingsTransition::default();
+        let start = motion.advance(true, CHILD_STAGGER);
+        assert!(start[0] > 0. && start[1] == 0.);
+        let partial = motion.advance(true, 0.08);
+        assert!(partial[0] > partial[1] && partial[1] > 0.);
+        motion.advance(false, 0.04);
+        assert_eq!(motion.advance(true, 0.04), partial);
+        assert_eq!(motion.advance(true, 1.), [1.; 2]);
+        let exit = motion.advance(false, 0.01);
+        assert!(exit[0] == 1. && exit[1] < 1.);
+        assert_eq!(motion.advance(false, 1.), [0.; 2]);
+
+        let center = capsule_centers(MID * 2., RING_RADIUS_RATIO)[5];
+        for _ in 0..=20 {
+            let orbit = SettingsOrbit {
+                center,
+                progress: motion.advance(true, 0.01),
+            };
+            for step in 0..=48 {
+                let (x, y) = orbit.point(step as f32 / 48.);
+                let margin = if step == 0 || step == 48 {
+                    SELECTED_RADIUS
+                } else {
+                    1.
+                };
+                assert!((x - MID).abs().max((y - MID).abs()) + margin < MID);
+            }
+        }
+    }
 
     #[test]
     fn search_transition_reverses_and_can_skip_motion() {

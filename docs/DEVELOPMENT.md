@@ -1,6 +1,6 @@
 # 项目开发流程
 
-> 2026-12-19 开始 [Phase 3B 设置编辑器](PHASE-3B-SMOKE.md)。[Phase 2 回传记录与补验](PHASE-2-SMOKE.md)继续独立跟踪。
+> 2026-12-19 开始 [Phase 3C 启动与外观](PHASE-3C-SMOKE.md)。[Phase 2 回传记录与补验](PHASE-2-SMOKE.md)继续独立跟踪。
 > 本文是 Orbit Hub 的日常开发手册。产品决策以 [`../DECISIONS.md`](../DECISIONS.md) 为准。
 
 ---
@@ -22,7 +22,7 @@
 - **Phase 1a — Linux spike 准备：完成（2026-11-22）。** `spikes/` 工作区三个纯逻辑 crate + 217 hermetic 单测，现已迁入根工作区。
 - **开发方式（A-004，2026-11-22 修订）：全部开发在 Linux**，用 `cargo-xwin` 交叉编译 / CI `windows-latest` 出 Windows 包；Windows 11 24H2 只作运行时/手测靶机（零工具链）。
 - **Phase 1b 已结案。** 选定 Rust + GPUI（A-007）。维护者已确认资源管理器只打开一次并显示结果。
-- **Phase 3B 进行中。** 维护者已完成星环两轮体验并确认 3A PR 的 CI 通过。已接入语言、外观、六胶囊、四类条目和快捷键编辑，按联合清单集中复测。Phase 2 原生行为和性能继续补验。
+- **Phase 3C 进行中。** 维护者已完成 [3B 设置编辑器验证](PHASE-3B-SMOKE.md)。3C 接入四类条目启动、Windows 设置、编辑器测试启动和外观实验，待实机复测。应用索引、搜索输入与文件服务留在后续批次。Phase 2 原生行为和性能继续补验。
 
 ---
 
@@ -212,7 +212,7 @@ python3 scripts/build-linux.py
 python3 scripts/package-smoke.py
 ```
 
-[手测包](PHASE-3B-SMOKE.md)位于 `target/OrbitHub-Phase3B-x64.zip`。需要单独回归旧探针时再运行以下命令，三步使用同一 CARGO_TARGET_DIR。
+[手测包](PHASE-3C-SMOKE.md)位于 `target/OrbitHub-Phase3C-x64.zip`。需要单独回归旧探针时再运行以下命令，三步使用同一 CARGO_TARGET_DIR。
 
 ```bash
 python3 spikes/harness/gpui-window/build-linux.py

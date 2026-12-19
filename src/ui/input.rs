@@ -158,14 +158,14 @@ impl Render for Input {
         let entity = cx.entity();
         let focus = self.focus.clone();
         div()
-            .h(px(36.))
+            .h(px(38.))
             .w_full()
             .flex_none()
             .px_2()
             .flex()
             .items_center()
             .bg(rgb(c.background))
-            .rounded_md()
+            .rounded(px(crate::theme::CONTROL_RADIUS))
             .border_1()
             .border_color(rgb(c.line))
             .track_focus(&focus)

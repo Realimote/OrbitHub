@@ -246,6 +246,7 @@
 }
 ```
 
+- Phase 3C 首次创建配置时写入四个可编辑的终端条目，各有独立 UUID。已有配置保持原样。终端页可按 shell、权限、空参数和默认工作目录补齐缺项，保留已有名称、顺序和停用状态。液态玻璃仅用启动参数选择，不增加配置字段。
 - `shell`：`cmd` / `powershell` / `pwsh`；v1 四默认项 = cmd / powershell / cmd(admin) / powershell(admin)。
 - `pwsh` 仅当安装时可选；不是默认第五项。
 - `args`：字符串数组。

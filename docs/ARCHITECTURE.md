@@ -282,11 +282,16 @@ settings UI edit
 | `src/backend/` | 平台、配置与排序、文件来源三个纯逻辑 crate |
 | `src/platform/` | 单实例、钩子、托盘、焦点及窗口控制器，处理类型化命令 |
 | `src/config.rs`、`src/session.rs` | 配置文件适配、便携路径和会话标记 |
+| `src/launch.rs`、`src/platform/launch.rs` | 类型化启动请求、目标校验、参数编码、后台 STA 与 Shell 调用 |
 | `src/ring.rs`、`src/layout.rs` | 星环方向、胶囊几何、子环选择和滚动、窗口位置 |
 | `src/ui/`、`src/theme.rs`、`src/i18n/` | GPUI 星环和设置编辑器、主题与双语文案 |
 | `spikes/harness/` | 回归工具，gpui-window 通过 Rust 的 `#[path]` 复用原生控制器并提供独立诊断视图 |
 
 星环通过 `Command::Navigate(Some(CategoryId))` 进入分类或搜索，`Navigate(None)` 返回或关闭。窗口控制器与 GPUI 使用同一个 `Page` 类型，使热键和窗口内操作遵循同一回退规则。控制器读取系统动画偏好，视图按主题覆盖，再由 `src/ui/orbit.rs` 绘制轨道与图标。仅可见且活跃的动效请求下一帧。设置页通过已有 `Command::Settings` 打开。
+
+Phase 3C 中，星环提交已渲染的配置快照、分类和条目 UUID。启动线程复核当前条目、启用状态与终端默认值，拒绝过期目标。编辑器单独提交测试草稿。Windows 设置使用固定的 `ms-settings:` 系统动作。文件检查、COM 和 Shell 调用在单独的 STA 工作线程完成，同时仅接受一个启动。GPUI 接收结果，按本次唤起编号和页面处理关闭。失败只记录错误类别或系统错误码。
+
+应用支持绝对 .exe / .lnk 路径，纯 AUMID 走应用激活管理器，不接受提权和工作目录。终端优先使用 WindowsApps 下的 wt.exe 别名，禁用首选或参数、目录含分号时直接走 conhost。wt 不可用或调用失败时按原权限回退并提示。取消 UAC 时不重试。PowerShell 7 自定义项使用 Program Files 下的标准安装位置。启动成功仅表示系统接受请求，实际工作目录和打开结果由 24H2 手测确认。
 
 设置页以 `EditRequest::Set` 发送单项偏好及预期旧值。`Change` 按分类 ID 和条目 UUID 合并编辑，排序按相邻两个可见条目的 UUID 交换。`Hotkeys` 一次更新四个普通组合和两个系统开关。编辑规则位于 `src/editor.rs`，表单和快捷键页位于 `src/ui/settings/`。`src/ui/input.rs` 使用 GPUI 输入接口，`src/text.rs` 处理 UTF-16 组合范围与 UTF-8 选区转换。
 

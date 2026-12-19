@@ -99,12 +99,20 @@ impl FileSystem for Disk {
 }
 
 pub fn startup(paths: &ConfigPaths) -> Result<(Config, bool), Box<dyn std::error::Error>> {
-    let loaded = config::load(&Disk, &Disk, paths);
+    let mut loaded = config::load(&Disk, &Disk, paths);
     // Never overwrite an invalid or future schema with fallback defaults.
     if loaded.source == LoadSource::Defaults
         && !paths.config_file.try_exists()?
         && !paths.last_good_file().try_exists()?
     {
+        if let Some(terminal) = loaded
+            .config
+            .categories
+            .iter_mut()
+            .find(|c| c.id == config::CategoryId::Terminal)
+        {
+            crate::editor::add_terminals(&mut terminal.items);
+        }
         config::save(
             &Disk,
             &Disk,
@@ -381,6 +389,19 @@ mod tests {
         }
         Ok(())
     }
+    #[test]
+    fn terminal_defaults_only_seed_a_new_profile() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let paths = ConfigPaths::from_config_file(dir.path().join("config.json"));
+        let (mut config, _) = startup(&paths)?;
+        assert_eq!(config.categories[3].items.len(), 4);
+        assert_eq!(startup(&paths)?.0, config);
+        config.categories[3].items.clear();
+        config::save(&Disk, &Disk, &paths, &config, &ValidationContext::empty())?;
+        assert_eq!(startup(&paths)?.0, config);
+        Ok(())
+    }
+
     #[test]
     fn future_schema_without_backup_is_never_replaced() -> Result<(), Box<dyn std::error::Error>> {
         let t = tempfile::tempdir()?;

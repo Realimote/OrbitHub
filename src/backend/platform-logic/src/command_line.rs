@@ -154,11 +154,23 @@ impl CommandLineBuilder {
             }
         }
 
+        if !args.is_empty() {
+            command_line.push(' ');
+            command_line.push_str(&self.parameters(args)?);
+        }
+        Ok(command_line)
+    }
+
+    /// Encode lpParameters for ShellExecuteExW, which takes the executable separately.
+    pub fn parameters(&self, args: &[String]) -> Result<String, CommandLineError> {
+        let mut command_line = String::new();
         for (index, argument) in args.iter().enumerate() {
             if argument.contains('\0') {
                 return Err(CommandLineError::NulInArgument { index });
             }
-            command_line.push(' ');
+            if index > 0 {
+                command_line.push(' ');
+            }
             match self.mode {
                 EscapeMode::CreateProcess => command_line.push_str(&quote_argument(argument)),
                 EscapeMode::Cmd => {
