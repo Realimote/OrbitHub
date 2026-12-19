@@ -65,13 +65,33 @@ mod runtime {
         snapshot().config.settings.hotkeys.clone()
     }
 
-    fn watch(paths: ConfigPaths, publish: ConfigSink, stop: flume::Receiver<()>) {
+    struct Edit {
+        request: config::EditRequest,
+        reply: flume::Sender<Result<(), config::EditError>>,
+    }
+    // A shutdown sentinel follows already accepted edits in FIFO order.
+    static EDITS: OnceLock<flume::Sender<Option<Edit>>> = OnceLock::new();
+
+    pub async fn edit(request: config::EditRequest) -> Result<(), config::EditError> {
+        let (reply, result) = flume::bounded(1);
+        EDITS
+            .get()
+            .ok_or(config::EditError::Unavailable)?
+            .try_send(Some(Edit { request, reply }))
+            .map_err(|_| config::EditError::Unavailable)?;
+        result
+            .recv_async()
+            .await
+            .unwrap_or(Err(config::EditError::Unavailable))
+    }
+
+    fn watch(paths: ConfigPaths, publish: ConfigSink, edits: flume::Receiver<Option<Edit>>) {
         let mut watch = config::Watch::default();
         let start = Instant::now();
         let initial = snapshot();
         let mut current = initial.config.clone();
         let mut recovered = initial.recovered;
-        while !stop.is_disconnected() {
+        loop {
             if let Some((next, invalid)) = watch.poll(
                 &paths,
                 start.elapsed().as_millis() as u64,
@@ -82,7 +102,27 @@ mod runtime {
                 current = next;
                 publish(current.clone(), recovered);
             }
-            let _ = stop.recv_timeout(Duration::from_millis(150));
+            match edits.recv_timeout(Duration::from_millis(150)) {
+                Ok(Some(edit)) => {
+                    let result = match edit.request {
+                        config::EditRequest::Set { expected, value } => watch
+                            .edit(&paths, expected, value, &current)
+                            .map(|next| Some((next, false))),
+                        config::EditRequest::Reload => {
+                            Ok(config::Watch::reload(&paths, &current, recovered))
+                        }
+                    };
+                    let _ = edit.reply.send(result.map(|change| {
+                        if let Some((next, invalid)) = change {
+                            current = next;
+                            recovered = invalid;
+                            publish(current.clone(), recovered);
+                        }
+                    }));
+                }
+                Err(flume::RecvTimeoutError::Timeout) => continue,
+                _ => break,
+            }
         }
     }
     pub fn start() -> Result<(), Box<dyn std::error::Error>> {
@@ -107,7 +147,8 @@ mod runtime {
             recovered,
         })))
         .map_err(|_| "duplicate startup")?;
-        let (stop, receiver) = flume::bounded(0);
+        let (edits, receiver) = flume::bounded(8);
+        EDITS.set(edits.clone()).map_err(|_| "duplicate editor")?;
         let mut worker = None;
         let result = platform::run(|sink| {
             worker = Some(
@@ -117,7 +158,7 @@ mod runtime {
             );
             Ok(())
         });
-        drop(stop);
+        let _ = edits.send(None);
         if let Some(worker) = worker {
             let _ = worker.join();
         }

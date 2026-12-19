@@ -283,10 +283,12 @@ settings UI edit
 | `src/platform/` | 单实例、钩子、托盘、焦点及窗口控制器，处理类型化命令 |
 | `src/config.rs`、`src/session.rs` | 配置文件适配、便携路径和会话标记 |
 | `src/ring.rs`、`src/layout.rs` | 星环方向、胶囊几何、子环选择和滚动、窗口位置 |
-| `src/ui/`、`src/theme.rs`、`src/i18n/` | GPUI 星环和只读设置、主题与双语文案 |
+| `src/ui/`、`src/theme.rs`、`src/i18n/` | GPUI 星环和设置编辑器、主题与双语文案 |
 | `spikes/harness/` | 回归工具，gpui-window 通过 Rust 的 `#[path]` 复用原生控制器并提供独立诊断视图 |
 
 星环通过 `Command::Navigate(Some(CategoryId))` 进入分类或搜索，`Navigate(None)` 返回或关闭。窗口控制器与 GPUI 使用同一个 `Page` 类型，使热键和窗口内操作遵循同一回退规则。控制器读取系统动画偏好，视图按主题覆盖，再由 `src/ui/orbit.rs` 绘制轨道与图标。仅可见且活跃的动效请求下一帧。设置页通过已有 `Command::Settings` 打开。
+
+设置页以 `EditRequest::Set` 发送单项偏好及预期旧值。配置线程串行处理编辑与文件观察，重新读取磁盘，保留无关修改。同一字段冲突时由用户选择 `Reload` 或明确覆盖。保存沿用现有校验、备份和原子写入，成功后复用下面的配置事件。500 ms 内路径、时间戳、大小和内容哈希相符的自身写入不重复发布。
 
 配置线程每 150 ms 检查文件元数据，每约 2 秒复核内容哈希以发现保留时间戳的替换。静默 300 ms 后按启动规则校验，仅对有效文件原子更新 last-good。线程通过 TrayControl::ConfigChanged 传递配置快照与恢复状态。托盘发布快照，按需更新 Win 钩子和普通组合，再用 Command::ConfigChanged 通知 GPUI 刷新星环和已打开的设置。钩子回调只用既有触发器副本。配置无效时保留当前快照，不重启钩子。
 

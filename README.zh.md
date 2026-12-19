@@ -6,9 +6,9 @@
 
 [决策清单](DECISIONS.md) · [运行时架构](docs/ARCHITECTURE.md) · [交互设计](docs/UX.md) · [路线图](docs/ROADMAP.md) · [English README](README.md)
 
-> **Phase 3A 星环原型开发中。** 可体验方向高亮、子环和搜索预览。尚未发布。
+> **Phase 3B 设置编辑器开发中。** 已支持保存语言、明暗模式、强调色和动画偏好。尚未发布。
 
-[四态设计稿](docs/assets/ring-phase3a.svg) · [Windows 原型手测](docs/PHASE-3A-SMOKE.md)
+[四态设计稿](docs/assets/ring-phase3a.svg) · [Windows 原型手测](docs/PHASE-3B-SMOKE.md)
 
 **AI 编码代理：** 先读 [`AGENTS.md`](AGENTS.md)，再读 [`DECISIONS.md`](DECISIONS.md)。
 
