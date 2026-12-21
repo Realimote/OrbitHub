@@ -91,6 +91,11 @@ fn start(
     let _ = tray.send(TrayControl::Ready);
     if std::env::args_os().nth(1).as_deref() == Some("--settings".as_ref()) {
         let _ = command_tx.try_send(Command::Settings);
+    } else if crate::runtime::show_on_start() {
+        let _ = command_tx.try_send(Command::Trigger {
+            kind: TriggerKind::Tray,
+            started: Instant::now(),
+        });
     }
     let launcher = Launcher {
         window,
@@ -101,6 +106,7 @@ fn start(
         commands: command_tx,
         metrics: Metrics::default(),
         page: None,
+        closing: None,
     };
 
     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -190,6 +196,7 @@ struct Launcher {
     commands: flume::Sender<Command>,
     metrics: Metrics,
     page: Option<Page>,
+    closing: Option<Instant>,
 }
 
 impl Launcher {
@@ -316,7 +323,10 @@ impl Launcher {
             self.close(cx, false, "deactivated");
             return;
         }
-        if let Err(err) = self.window.update(cx, |view, window, _| {
+        if let Err(err) = self.window.update(cx, |view, window, cx| {
+            if page != Page::Search {
+                view.clear_search(cx);
+            }
             view.set_page(
                 page,
                 source,
@@ -332,6 +342,7 @@ impl Launcher {
             self.notify(label("app"), label("failed"));
             return;
         }
+        self.closing = None;
         self.page = Some(page);
         diagnostic!("gpui-window: id={id} page={page:?} source={source}");
     }
@@ -345,6 +356,9 @@ impl Launcher {
             Err(interop::ReturnSkip::NotRequested)
         };
         interop::hide_launcher_window(self.hwnd);
+        let _ = self
+            .window
+            .update(&mut cx.clone(), |view, _, cx| view.clear_search(cx));
         self.shared.set_visible(false);
         // An aborted open is reported to Metrics after cleanup.
         let id = self.metrics.attempts + u64::from(self.page.is_none());
@@ -387,10 +401,36 @@ impl Launcher {
         diagnostic!("gpui-window: id={id} return=pending");
     }
 
+    /// Only deliberate dismissals retain focus during the short exit animation.
+    /// The controller remains free to handle focus loss or a fresh trigger.
+    fn dismiss(&mut self, cx: &mut AsyncApp, reason: &'static str) {
+        if self.page.is_none() || self.closing.is_some() {
+            return;
+        }
+        let duration = self.window.update(cx, |view, window, _| {
+            let duration = view.begin_close()?;
+            window.refresh();
+            Some(duration)
+        });
+        let Ok(Some(delay)) = duration else {
+            return self.close(cx, true, reason);
+        };
+        let started = Instant::now();
+        self.closing = Some(started);
+        let tx = self.commands.clone();
+        let timer = cx.background_executor().timer(delay);
+        cx.spawn(async move |_| {
+            timer.await;
+            let _ = tx.try_send(Command::FinishClose { started, reason });
+        })
+        .detach();
+    }
+
     fn close(&mut self, cx: &AsyncApp, restore_focus: bool, reason: &'static str) {
         if self.page.is_none() {
             return;
         }
+        self.closing = None;
         let missed = self.metrics.close();
         diagnostic!(
             "gpui-window: id={} close={reason} frame_missing={missed}",
@@ -428,10 +468,12 @@ async fn run_controller(
                     launcher.close(cx, false, "deactivated");
                 }
                 if let Some(page) = launcher.page {
-                    if let Some(next) = page.trigger(kind) {
+                    if launcher.closing.is_some() {
+                        launcher.switch_page(cx, Page::for_trigger(kind), kind.label());
+                    } else if let Some(next) = page.trigger(kind) {
                         launcher.switch_page(cx, next, kind.label());
                     } else {
-                        launcher.close(cx, true, "toggle");
+                        launcher.dismiss(cx, "toggle");
                     }
                     continue;
                 }
@@ -505,6 +547,7 @@ async fn run_controller(
                 }
             }
             Command::Notice(title, body) => launcher.notify(label(title), label(body)),
+            Command::Navigate(_) if launcher.closing.is_some() => (),
             Command::Navigate(Some(category)) => {
                 if launcher.page.is_some() {
                     launcher.switch_page(cx, Page::category(category), "Category");
@@ -514,20 +557,30 @@ async fn run_controller(
                 if let Some(next) = launcher.page.and_then(Page::back) {
                     launcher.switch_page(cx, next, "Escape");
                 } else {
-                    launcher.close(cx, true, "escape");
+                    launcher.dismiss(cx, "escape");
                 }
             }
             Command::Close {
-                restore_focus,
+                restore_focus: true,
                 reason,
-            } => launcher.close(cx, restore_focus, reason),
+            } => launcher.dismiss(cx, reason),
+            Command::Close {
+                restore_focus: false,
+                reason,
+            } => launcher.close(cx, false, reason),
+            Command::FinishClose { started, reason } => {
+                if launcher.closing == Some(started) {
+                    launcher.close(cx, true, reason);
+                }
+            }
             Command::ConfigChanged => {
                 let _ = launcher.window.update(cx, |_, window, _| window.refresh());
                 settings.refresh(cx, tray::conflicts());
             }
             Command::Settings => {
                 launcher.close(cx, false, "settings");
-                if let Err(err) = settings.show(cx, tray::conflicts()) {
+                if let Err(err) = settings.show(cx, tray::conflicts(), interop::client_animations())
+                {
                     diagnostic!(warn, "gpui-window: settings_error={err}");
                     launcher.notify(
                         crate::labels::label("title"),

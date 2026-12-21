@@ -3,6 +3,32 @@ use crate::config::EditError;
 use data_logic::config::{AppOrigin, CategoryId, Config, Icon, Item, Shell};
 use std::sync::Arc;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    General,
+    Files,
+    Websites,
+    Applications,
+    Terminal,
+    Search,
+    Hotkeys,
+    Appearance,
+    About,
+}
+
+impl Section {
+    pub fn shortcut(self) -> bool {
+        matches!(
+            self,
+            Self::Files | Self::Websites | Self::Applications | Self::Terminal
+        )
+    }
+
+    pub fn can_switch(self, target: Self, editing: bool, busy: bool) -> bool {
+        self != target && !busy && (!editing || self.shortcut())
+    }
+}
+
 #[derive(Clone)]
 pub struct Change {
     pub base: Arc<Config>,
@@ -255,6 +281,21 @@ mod tests {
     };
     use data_logic::config::{self, ConfigPaths, IssueCode, ValidationContext};
     use std::fs;
+
+    #[test]
+    fn only_shortcut_drafts_can_be_cancelled_by_navigation() {
+        use Section::*;
+        for page in [Files, Websites, Applications, Terminal] {
+            assert!(page.can_switch(Appearance, true, false));
+            assert!(!page.can_switch(page, true, false));
+            assert!(!page.can_switch(General, true, true));
+        }
+        assert!(Files.can_switch(Websites, true, false));
+        for page in [General, Hotkeys] {
+            assert!(!page.can_switch(Files, true, false));
+            assert!(page.can_switch(Files, false, false));
+        }
+    }
 
     fn folder(name: &str) -> Item {
         let mut item = new_item(CategoryId::Files).unwrap();

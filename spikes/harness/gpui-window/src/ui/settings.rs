@@ -27,7 +27,12 @@ pub struct Session {
 
 impl Session {
     pub fn refresh(&mut self, _cx: &mut AsyncApp, _conflicts: u8) {}
-    pub fn show(&mut self, cx: &mut AsyncApp, _conflicts: u8) -> Result<(), String> {
+    pub fn show(
+        &mut self,
+        cx: &mut AsyncApp,
+        _conflicts: u8,
+        _system_motion: bool,
+    ) -> Result<(), String> {
         if let Some(handle) = self.window {
             if handle
                 .update(cx, |_, window, _| window.activate_window())

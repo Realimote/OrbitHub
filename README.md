@@ -6,9 +6,9 @@
 
 [Design decisions](DECISIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [UX](docs/UX.md) · [Roadmap](docs/ROADMAP.md) · [中文 README](README.zh.md)
 
-> **Phase 3C is ready for Windows testing.** Launch shortcuts, try unsaved items and compare the standard and experimental glass capsules in one portable build. Search is still a preview. No public release is available yet.
+> **Phase 3D is ready for Windows testing.** Search apps, files and saved sites from the ring. The web action requires an explicit selection. Per-user and portable builds are unsigned development artifacts. Windows 11 verification is pending.
 
-[Four prototype states](docs/assets/ring-phase3a.svg) · [Windows smoke test](docs/PHASE-3C-SMOKE.md)
+[Four prototype states](docs/assets/ring-phase3a.svg) · [Windows smoke test](docs/PHASE-3D-SMOKE.md)
 
 **AI coding agents:** start with [`AGENTS.md`](AGENTS.md), then [`DECISIONS.md`](DECISIONS.md).
 

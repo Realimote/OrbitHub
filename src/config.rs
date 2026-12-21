@@ -1,7 +1,7 @@
 //! Config IO runs before GPUI starts or on the configuration worker.
 use data_logic::config::{
     self, Clock, Config, ConfigPaths, FileMeta, FileSystem, Language, LoadSource, ReducedMotion,
-    Settings, ThemeAccent, ThemeMode, ValidationContext,
+    SearchEngine, Settings, ThemeAccent, ThemeMode, ValidationContext,
 };
 use std::{
     fs,
@@ -12,6 +12,7 @@ use std::{
 };
 
 pub struct Paths {
+    pub portable: bool,
     pub config: ConfigPaths,
     pub local: PathBuf,
     pub logs: PathBuf,
@@ -23,7 +24,8 @@ impl Paths {
         roaming: Option<PathBuf>,
         local: Option<PathBuf>,
     ) -> io::Result<Self> {
-        let (dir, local, logs) = if exe_dir.join("portable.txt").try_exists()? {
+        let portable = exe_dir.join("portable.txt").try_exists()?;
+        let (dir, local, logs) = if portable {
             let data = exe_dir.join("data");
             (data.join("config"), data.join("cache"), data.join("logs"))
         } else {
@@ -36,6 +38,7 @@ impl Paths {
             (base(roaming)?, local.clone(), local.join("logs"))
         };
         Ok(Self {
+            portable,
             config: ConfigPaths::from_config_file(dir.join("config.json")),
             local,
             logs,
@@ -141,6 +144,15 @@ pub enum Preference {
     Language(Language),
     Mode(ThemeMode),
     Accent(ThemeAccent),
+    LiquidGlass(bool),
+    Engine(SearchEngine),
+    Everything(bool),
+    Listary(bool),
+    Port(u16),
+    Exclude(bool),
+    Show(bool),
+    Autostart(bool),
+    Favicons(bool),
     Motion(ReducedMotion),
 }
 
@@ -150,6 +162,15 @@ impl Preference {
             Self::Language(_) => Self::Language(settings.language),
             Self::Mode(_) => Self::Mode(settings.theme.mode),
             Self::Accent(_) => Self::Accent(settings.theme.accent),
+            Self::LiquidGlass(_) => Self::LiquidGlass(settings.theme.liquid_glass),
+            Self::Engine(_) => Self::Engine(settings.search.engine),
+            Self::Everything(_) => Self::Everything(settings.search.everything.enabled),
+            Self::Listary(_) => Self::Listary(settings.search.listary.enabled),
+            Self::Port(_) => Self::Port(settings.search.listary.port),
+            Self::Exclude(_) => Self::Exclude(settings.search.exclude_uninstall),
+            Self::Show(_) => Self::Show(settings.startup.show_on_start),
+            Self::Autostart(_) => Self::Autostart(settings.startup.autostart),
+            Self::Favicons(_) => Self::Favicons(settings.search.favicons),
             Self::Motion(_) => Self::Motion(settings.theme.reduced_motion),
         }
     }
@@ -159,6 +180,15 @@ impl Preference {
             Self::Language(value) => settings.language = value,
             Self::Mode(value) => settings.theme.mode = value,
             Self::Accent(value) => settings.theme.accent = value,
+            Self::LiquidGlass(value) => settings.theme.liquid_glass = value,
+            Self::Engine(value) => settings.search.engine = value,
+            Self::Everything(value) => settings.search.everything.enabled = value,
+            Self::Listary(value) => settings.search.listary.enabled = value,
+            Self::Port(value) => settings.search.listary.port = value,
+            Self::Exclude(value) => settings.search.exclude_uninstall = value,
+            Self::Show(value) => settings.startup.show_on_start = value,
+            Self::Autostart(value) => settings.startup.autostart = value,
+            Self::Favicons(value) => settings.search.favicons = value,
             Self::Motion(value) => settings.theme.reduced_motion = value,
         }
     }
@@ -312,8 +342,18 @@ mod tests {
         let mut watch = Watch::default();
         let mut current = Arc::new(base);
         for value in [
+            Preference::Engine(SearchEngine::Baidu),
+            Preference::Exclude(false),
+            Preference::Listary(false),
+            Preference::Port(38383),
+            Preference::Everything(false),
+            Preference::Favicons(false),
+            Preference::Autostart(true),
+            Preference::Show(true),
             Preference::Mode(ThemeMode::Dark),
+            Preference::LiquidGlass(true),
             Preference::Accent(ThemeAccent::Rose),
+            Preference::Accent(ThemeAccent::Monet),
             Preference::Language(Language::EnUs),
             Preference::Motion(ReducedMotion::Reduce),
         ] {
@@ -328,7 +368,19 @@ mod tests {
             assert!(watch.poll(&paths, 0, &current, false).is_none());
             assert!(!watch.debounce.should_reload(1000));
         }
+        assert_eq!(
+            serde_json::to_value(&current.settings.theme)?["accent"],
+            "monet"
+        );
+        assert!(current.settings.theme.liquid_glass);
         assert_eq!(startup(&paths)?.0, external);
+        let legacy: data_logic::config::ThemeSettings =
+            serde_json::from_str(r#"{"accent":"rose"}"#)?;
+        assert!(!legacy.liquid_glass);
+        assert_eq!(
+            serde_json::to_value(&external.settings.theme)?["liquidGlass"],
+            true
+        );
         Ok(())
     }
 

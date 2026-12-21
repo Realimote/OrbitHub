@@ -615,6 +615,8 @@ pub enum ThemeAccent {
     Rose,
     /// Slate.
     Slate,
+    /// Derive the accent and tonal surfaces from the local Windows wallpaper.
+    Monet,
 }
 
 /// Reduced-motion preference.
@@ -671,6 +673,8 @@ pub struct ThemeSettings {
     pub mode: ThemeMode,
     /// Accent token.
     pub accent: ThemeAccent,
+    /// Experimental neutral material on the six main capsules.
+    pub liquid_glass: bool,
     /// Reduced-motion preference.
     pub reduced_motion: ReducedMotion,
     /// Unknown fields preserved for round-trip.
@@ -684,6 +688,7 @@ impl Default for ThemeSettings {
             layout: ThemeLayout::Ring,
             mode: ThemeMode::System,
             accent: ThemeAccent::Blue,
+            liquid_glass: false,
             reduced_motion: ReducedMotion::System,
             unknown: Map::new(),
         }
@@ -848,6 +853,10 @@ pub struct SearchSettings {
     pub everything: EverythingSettings,
     /// Listary provider settings.
     pub listary: ListarySettings,
+    /// Suppress uninstall shortcuts in the application index.
+    pub exclude_uninstall: bool,
+    /// Permit explicit site icon refreshes and retrieval on add.
+    pub favicons: bool,
     /// Default engine for the Web row.
     pub engine: SearchEngine,
     /// Per-group result caps.
@@ -862,6 +871,8 @@ impl Default for SearchSettings {
         Self {
             everything: EverythingSettings::default(),
             listary: ListarySettings::default(),
+            exclude_uninstall: true,
+            favicons: true,
             engine: SearchEngine::default(),
             limits: ResultLimits::default(),
             unknown: Map::new(),
@@ -1066,6 +1077,7 @@ mod tests {
         assert_eq!(settings.theme.layout, ThemeLayout::Ring);
         assert_eq!(settings.theme.mode, ThemeMode::System);
         assert_eq!(settings.theme.accent, ThemeAccent::Blue);
+        assert!(!settings.theme.liquid_glass);
         assert_eq!(settings.theme.reduced_motion, ReducedMotion::System);
         assert!(settings.takeover.win_tap);
         assert!(settings.takeover.win_s);

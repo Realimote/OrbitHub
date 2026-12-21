@@ -7,7 +7,7 @@
 | Orbit Hub / 环聚 | Orbit Hub | 本项目；Windows 11 启动器 |
 | 星环 | ring | 六个胶囊沿圆周排布的主界面 |
 | 主环 | main ring | 按下裸 Win 后出现的第一层 |
-| 二级星环 / 子环 | sub-ring | 选中某个胶囊后出现的下一层，如 Files 下的文件夹列表 |
+| 副星环 / 子环 | sub-ring | 选中分类后在原位替换主环的等大星环，胶囊对应条目或固定设置动作 |
 | 胶囊 | capsule | 星环上的一个圆形/胶囊形可点击项 |
 | 条目 | item | 配置里的一条启动项（folder/url/app/command/system） |
 | 分类 | category | 六个固定顶层之一：Files/Websites/Applications/Terminal/Search/Settings |

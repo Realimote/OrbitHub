@@ -6,7 +6,14 @@ use platform_logic::command_line::CommandLineBuilder;
 use std::sync::Arc;
 
 pub enum Request {
+    Search {
+        shown: Arc<Config>,
+        row: crate::search::Row,
+        action: crate::search::Action,
+    },
     WindowsSettings,
+    Link(&'static str),
+    LogFolder(String),
     Saved {
         shown: Arc<Config>,
         category: CategoryId,
@@ -53,6 +60,8 @@ pub fn feedback(outcome: &Outcome) -> &'static str {
 }
 
 pub enum Plan {
+    Document(String),
+    Explorer(String),
     Open(String),
     Folder {
         path: String,
@@ -99,6 +108,11 @@ fn path(raw: &str, env: &dyn Environment) -> Result<String, Failure> {
         return Err(Failure::Invalid);
     }
     let (expanded, _) = expand_known_vars(raw.trim(), Some(env));
+    literal_path(&expanded)
+}
+
+/// Provider and index paths are literal. Never expand a percent sequence in a file name.
+pub fn literal_path(expanded: &str) -> Result<String, Failure> {
     let value = expanded.replace('/', r"\");
     let b = value.as_bytes();
     let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && &b[1..3] == b":\\";
@@ -134,6 +148,100 @@ pub fn parameters(args: &[String], cmd: bool) -> Result<String, Failure> {
 
 pub fn prepare(request: Request, current: &Config, env: &dyn Environment) -> Result<Plan, Failure> {
     match request {
+        Request::Search { shown, row, action } => {
+            use crate::search::{Action, Target};
+            if shown.settings.search != current.settings.search {
+                return Err(Failure::Stale);
+            }
+            if !row.supports(action) || action == Action::Copy {
+                return Err(Failure::Invalid);
+            }
+            let plan = match row.target {
+                Target::Saved(category, id) => prepare(
+                    Request::Saved {
+                        shown,
+                        category,
+                        id,
+                    },
+                    current,
+                    env,
+                )?,
+                Target::Indexed { packaged: true } => {
+                    if !row.value.contains('!')
+                        || row
+                            .value
+                            .chars()
+                            .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
+                    {
+                        return Err(Failure::Invalid);
+                    }
+                    Plan::Packaged {
+                        id: row.value,
+                        params: String::new(),
+                    }
+                }
+                Target::Indexed { packaged: false } => {
+                    let file = literal_path(&row.value)?;
+                    if !file.to_ascii_lowercase().ends_with(".lnk")
+                        && !file.to_ascii_lowercase().ends_with(".exe")
+                    {
+                        return Err(Failure::Invalid);
+                    }
+                    Plan::App {
+                        path: file,
+                        params: String::new(),
+                        cwd: path("%USERPROFILE%", env)?,
+                        admin: false,
+                    }
+                }
+                Target::File(_, folder) => {
+                    let path = literal_path(&row.value)?;
+                    if folder {
+                        Plan::Folder {
+                            path,
+                            new_window: false,
+                        }
+                    } else {
+                        Plan::Document(path)
+                    }
+                }
+                Target::Web => Plan::Open(web_url(&row.value)?),
+                Target::Explorer => Plan::Explorer(row.value),
+            };
+            match (action, plan) {
+                (Action::Open, p) => Ok(p),
+                (
+                    Action::Elevate,
+                    Plan::App {
+                        path, params, cwd, ..
+                    },
+                ) => Ok(Plan::App {
+                    path,
+                    params,
+                    cwd,
+                    admin: true,
+                }),
+                (
+                    Action::Parent,
+                    Plan::App { path, .. } | Plan::Document(path) | Plan::Folder { path, .. },
+                ) => {
+                    let dir = path
+                        .trim_end_matches('\\')
+                        .rfind('\\')
+                        .ok_or(Failure::Invalid)?;
+                    Ok(Plan::Folder {
+                        path: literal_path(&path[..=dir])?,
+                        new_window: false,
+                    })
+                }
+                _ => Err(Failure::Invalid),
+            }
+        }
+        Request::Link(url) => Ok(Plan::Open(web_url(url)?)),
+        Request::LogFolder(path) => Ok(Plan::Folder {
+            path: literal_path(&path)?,
+            new_window: false,
+        }),
         Request::WindowsSettings => Ok(Plan::Open("ms-settings:".into())),
         Request::Test(item) => item_plan(&item, &current.settings.terminal, env),
         Request::Saved {
@@ -165,6 +273,22 @@ pub fn prepare(request: Request, current: &Config, env: &dyn Environment) -> Res
     }
 }
 
+pub fn web_url(url: &str) -> Result<String, Failure> {
+    if !url
+        .split_once("://")
+        .is_some_and(|(_, rest)| !rest.starts_with('/'))
+        || url.contains(['"', '\\'])
+        || url.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(Failure::Invalid);
+    }
+    let url = url::Url::parse(url).map_err(|_| Failure::Invalid)?;
+    if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
+        return Err(Failure::Invalid);
+    }
+    Ok(url.into())
+}
+
 fn item_plan(
     item: &Item,
     defaults: &TerminalSettings,
@@ -180,21 +304,7 @@ fn item_plan(
         )
     };
     match item {
-        Item::Url { url, .. } => {
-            if !url
-                .split_once("://")
-                .is_some_and(|(_, rest)| !rest.starts_with('/'))
-                || url.contains(['"', '\\'])
-                || url.chars().any(|c| c.is_control() || c.is_whitespace())
-            {
-                return Err(Failure::Invalid);
-            }
-            let url = url::Url::parse(url).map_err(|_| Failure::Invalid)?;
-            if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
-                return Err(Failure::Invalid);
-            }
-            Ok(Plan::Open(url.into()))
-        }
+        Item::Url { url, .. } => web_url(url).map(Plan::Open),
         Item::Folder {
             path: raw,
             open_in_new_window,
@@ -364,6 +474,64 @@ mod tests {
         assert!(config.categories[0].items.is_empty());
     }
 
+    #[test]
+    fn search_actions_validate_the_target_and_keep_file_names_literal() {
+        use crate::search::{Action, Row, Target};
+        use data_logic::ranking::ResultGroup;
+        use provider_logic::probe_cache::Provider;
+        let c = Config::default();
+        let plan = |row: Row, action| {
+            prepare(
+                Request::Search {
+                    row,
+                    action,
+                    shown: Arc::new(c.clone()),
+                },
+                &c,
+                &Env,
+            )
+        };
+        let file = Row {
+            group: ResultGroup::Files,
+            title: "test".into(),
+            target: Target::File(Provider::Everything, false),
+            value: r"C:\a\%USERPROFILE%.txt".into(),
+            admin: false,
+        };
+        assert!(
+            matches!(plan(file.clone(),Action::Open),Ok(Plan::Document(path)) if path==file.value)
+        );
+        assert!(
+            matches!(plan(file.clone(),Action::Parent),Ok(Plan::Folder{path,..}) if path=="C:\\a\\")
+        );
+        assert!(matches!(
+            plan(file.clone(), Action::Elevate),
+            Err(Failure::Invalid)
+        ));
+        let mut app = Row {
+            group: ResultGroup::Apps,
+            target: Target::Indexed { packaged: false },
+            value: "C:/Game/a.exe".into(),
+            ..file
+        };
+        assert!(matches!(
+            plan(app.clone(), Action::Elevate),
+            Ok(Plan::App { admin: true, .. })
+        ));
+        app.value = "C:/Game/a.cmd".into();
+        assert!(matches!(
+            plan(app.clone(), Action::Open),
+            Err(Failure::Invalid)
+        ));
+        app.target = Target::Indexed { packaged: true };
+        assert!(matches!(
+            plan(app.clone(), Action::Open),
+            Err(Failure::Invalid)
+        ));
+        app.target = Target::Web;
+        app.value = "ms-settings:".into();
+        assert!(matches!(plan(app, Action::Open), Err(Failure::Invalid)));
+    }
     #[test]
     fn only_builtin_settings_can_open_a_non_web_scheme() {
         assert!(

@@ -60,7 +60,11 @@
 
 ## 5. CI 发布
 
-当前 Phase 2 的 [windows-build](../.github/workflows/windows-build.yml) 在 Linux 检查工作区，在 Windows 构建并上传 `OrbitHub-x64` 和 `gpui-window-x64` 两份 Actions 产物。日常开发按[推送说明](DEVELOPMENT.md#推送到-github)操作。手测 ZIP 由 Linux 本地生成。下列安装包、校验文件和发布草稿流程尚未接入，当前推送标签也不会创建 Release。
+[windows-build](../.github/workflows/windows-build.yml) 在 Linux 检查工作区，在 Windows 构建应用和回归探针。Phase 3D 增加 OrbitHub-packages-x64 产物，包含安装包、便携包和 SHA256SUMS.txt。工作流仍需在 GitHub 验证，不创建发布草稿。
+
+本地完成 Release 构建后，在仓库根目录运行 python3 scripts/package-release.py，需要 Python 3.11+ 和 NSIS 3。脚本读取 Cargo.toml 中的版本号，在 target 下生成未签名开发产物。进入 target 后用 sha256sum -c SHA256SUMS.txt 检查。卸载只移除应用文件、快捷方式、本程序的登录项和卸载项。如需清除用户数据，请退出程序，备份后手动删除上文列出的配置和缓存目录。
+
+下列发布流程仍为目标。
 
 ```text
 push/tag v*

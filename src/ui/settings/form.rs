@@ -398,16 +398,12 @@ fn toggle(
     cx: &mut Context<Settings>,
     flip: fn(&mut Form),
 ) -> impl IntoElement {
-    button(key, selected, c)
-        .justify_between()
-        .child(label(key))
-        .child(style::switch(c, selected))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if let Some(f) = &mut this.form {
-                flip(f);
-            }
-            cx.notify();
-        }))
+    style::toggle(key, selected, c).on_click(cx.listener(move |this, _, _, cx| {
+        if let Some(f) = &mut this.form {
+            flip(f);
+        }
+        cx.notify();
+    }))
 }
 
 impl Settings {
@@ -520,12 +516,20 @@ impl Settings {
         let Action::Put(item) = patch.action else {
             return;
         };
+        // Reopening even the same item creates new input entities. A late
+        // launch result belongs only to the form that submitted it.
+        let draft = form.name.entity_id();
         self.save = Save::Testing;
         cx.notify();
         cx.spawn(async move |view, cx| {
             let outcome = crate::runtime::launch(crate::launch::Request::Test(item)).await;
             let _ = view.update(cx, |this, cx| {
-                if matches!(this.save, Save::Testing) {
+                if matches!(this.save, Save::Testing)
+                    && this
+                        .form
+                        .as_ref()
+                        .is_some_and(|f| f.name.entity_id() == draft)
+                {
                     this.save = Save::Feedback(crate::launch::feedback(&outcome));
                     cx.notify();
                 }

@@ -1,6 +1,6 @@
 # 项目开发流程
 
-> 2026-12-19 开始 [Phase 3C 启动与外观](PHASE-3C-SMOKE.md)。[Phase 2 回传记录与补验](PHASE-2-SMOKE.md)继续独立跟踪。
+> 2026-12-21 进入 [Phase 3D 搜索与交付](PHASE-3D-SMOKE.md)。[Phase 2 回传记录与补验](PHASE-2-SMOKE.md)继续独立跟踪。
 > 本文是 Orbit Hub 的日常开发手册。产品决策以 [`../DECISIONS.md`](../DECISIONS.md) 为准。
 
 ---
@@ -22,7 +22,7 @@
 - **Phase 1a — Linux spike 准备：完成（2026-11-22）。** `spikes/` 工作区三个纯逻辑 crate + 217 hermetic 单测，现已迁入根工作区。
 - **开发方式（A-004，2026-11-22 修订）：全部开发在 Linux**，用 `cargo-xwin` 交叉编译 / CI `windows-latest` 出 Windows 包；Windows 11 24H2 只作运行时/手测靶机（零工具链）。
 - **Phase 1b 已结案。** 选定 Rust + GPUI（A-007）。维护者已确认资源管理器只打开一次并显示结果。
-- **Phase 3C 进行中。** 维护者已完成 [3B 设置编辑器验证](PHASE-3B-SMOKE.md)。3C 接入四类条目启动、Windows 设置、编辑器测试启动和外观实验，待实机复测。应用索引、搜索输入与文件服务留在后续批次。Phase 2 原生行为和性能继续补验。
+- **Phase 3D 待真机验证。** 产品已接入应用索引、搜索输入与结果、文件服务、网站图标、设置和打包。继续复测 [3C 外观与启动](PHASE-3C-SMOKE.md)，并在同一候选版本执行 Phase 4 原生行为和性能矩阵。
 
 ---
 
@@ -212,7 +212,21 @@ python3 scripts/build-linux.py
 python3 scripts/package-smoke.py
 ```
 
-[手测包](PHASE-3C-SMOKE.md)位于 `target/OrbitHub-Phase3C-x64.zip`。需要单独回归旧探针时再运行以下命令，三步使用同一 CARGO_TARGET_DIR。
+[手测包](PHASE-3D-SMOKE.md)位于 target/OrbitHub-Phase3D-x64.zip。安装 NSIS 3 后可用 Python 3.11+ 运行 python3 scripts/package-release.py 生成[安装版、便携版和校验文件](RELEASE.md)。
+
+2026-12-21 在 Linux 上完成上述六步。工作区 336 项测试通过，格式、Linux 和 Windows 目标 Clippy 均通过。Windows x64 Release 构建成功。上游 GPUI 0.2.2 的浮点推断和 proc-macro-error2 的未来兼容性仍有提示。另执行以下命令检查未签名开发包。
+
+```bash
+python3 scripts/package-release.py
+(cd target && sha256sum -c SHA256SUMS.txt)
+7z t target/OrbitHub_0.1.0-dev_x64-setup.exe
+7z x -so target/OrbitHub_0.1.0-dev_x64-setup.exe OrbitHub.exe | cmp - target/x86_64-pc-windows-msvc/release/OrbitHub.exe
+git diff --check
+```
+
+NSIS 3.11 生成的安装包为 5,482,991 字节，低于 30 MB 目标。安装包和便携包校验通过，另用 Python zipfile 与 hashlib 逐项核对手测包的 SHA256SUMS.txt。三份程序与构建输出逐字节相同，程序 SHA256 为 `9a7c05c7fd06becf5e354747c6e254a156878bf73696c3640f6e34f2b8955715`。Windows CI、真机安装和行为、工作集与延迟均待验证。
+
+需要单独回归旧探针时再运行以下命令，三步使用同一 CARGO_TARGET_DIR。
 
 ```bash
 python3 spikes/harness/gpui-window/build-linux.py

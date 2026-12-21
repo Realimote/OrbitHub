@@ -9,7 +9,7 @@
 | Phase 0 | 产品/架构/交互设计、决策清单、两张图 | ✅ 完成（2026-10-25）；审查修订（2026-10-26） |
 | Phase 1 | 技术 spike：1a Linux 准备 → 1b-0 栈决策 → 1b 钩子、透明窗、provider 与图标 | [已结案并交接](PHASE-1-CLOSEOUT.md)（2026-12-18） |
 | Phase 2 | Rust + GPUI 脚手架、CI、配置、i18n、托盘 | 补验中 |
-| Phase 3 | v0.1 功能（六胶囊、搜索、设置、终端） | [3C 启动与外观待实机验证](PHASE-3C-SMOKE.md) |
+| Phase 3 | v0.1 功能（六胶囊、搜索、设置、终端） | [3D 搜索与交付待实机验证](PHASE-3D-SMOKE.md) |
 | Phase 4 | 加固、性能、安装包、手测矩阵 | 计划 |
 | v0.2 | 自动更新、Windows Search、拖拽、recents/pin 等 | backlog |
 | Android | 独立仓库/技术栈 | 未来 |
@@ -106,14 +106,14 @@
 
 下列功能按[开发手册的三个批次](DEVELOPMENT.md#phase-3--按用户操作分批开发)集中验证：
 
-1. 六胶囊 + 主环静态交互 + 1–6；
+1. 六胶囊主环、数字键 1–6 和[等大副星环](UX.md#31-布局)。五个分类共用副环，设置使用上下两个胶囊，待 [3C 实机复测](PHASE-3C-SMOKE.md)；
 2. 设置页骨架 + 四类叶子条目 CRUD + 校验；
 3. 应用索引（Start Menu / UWP / App Paths）；
 4. Search 浮层 + Apps/Files/Websites/Web + 动作；
 5. Everything/Listary/Explorer provider + 诊断；
 6. 四终端胶囊 + `wt.exe`/conhost + 管理员；
 7. 图标/favicon + 缓存；
-8. 双语 + 主题 token（Dark/Light/System + accent + reduced motion）；
+8. 双语 + 主题 token（Dark/Light/System、固定强调色、莫奈壁纸取色与减少动效），待 [3C 实机复测](PHASE-3C-SMOKE.md)；
 9. 便携模式 + NSIS 安装包；
 10. 发布候选版本统一跑完整手测矩阵和性能检查。
 

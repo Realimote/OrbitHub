@@ -48,6 +48,11 @@ pub enum Command {
         /// Short reason recorded in the stderr trace.
         reason: &'static str,
     },
+    /// Ignore a timer that belongs to a cancelled dismissal.
+    FinishClose {
+        started: Instant,
+        reason: &'static str,
+    },
     ConfigChanged,
     Settings,
     /// Exit the process.

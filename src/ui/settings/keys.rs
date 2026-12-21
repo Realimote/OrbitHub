@@ -53,22 +53,18 @@ impl Settings {
         let mut body = card(c, "systemKeys");
         if let Some(keys) = &self.keys {
             for (key, active) in [("tapWin", keys.win), ("winSearch", keys.search)] {
-                body = body.child(
-                    button(key, active, c)
-                        .justify_between()
-                        .child(label(key))
-                        .child(style::switch(c, active))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(k) = &mut this.keys {
-                                if key == "tapWin" {
-                                    k.win = !k.win;
-                                } else {
-                                    k.search = !k.search;
-                                }
+                body = body.child(style::toggle(key, active, c).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        if let Some(k) = &mut this.keys {
+                            if key == "tapWin" {
+                                k.win = !k.win;
+                            } else {
+                                k.search = !k.search;
                             }
-                            cx.notify();
-                        })),
-                );
+                        }
+                        cx.notify();
+                    },
+                )));
             }
             body = body.child(label("comboHelp"));
             for (key, input) in NAMES.into_iter().zip(&keys.bindings) {
