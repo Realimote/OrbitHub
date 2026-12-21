@@ -2,40 +2,75 @@
 use super::{glyph, tint, Palette};
 use crate::{labels::label, theme};
 use gpui::{
-    div, linear_color_stop, linear_gradient, point, prelude::*, px, rgb, rgba, BoxShadow, Div,
-    FontWeight, Stateful,
+    div, linear_color_stop, linear_gradient, prelude::*, px, rgb, Div, FontWeight, Stateful,
 };
 
-pub(super) fn button(key: impl Into<gpui::ElementId>, selected: bool, c: Palette) -> Stateful<Div> {
+fn control(key: impl Into<gpui::ElementId>, c: Palette) -> Stateful<Div> {
     div()
         .id(key)
         .tab_index(0)
         .flex()
+        .flex_none()
         .items_center()
         .justify_center()
         .gap_2()
-        .h(px(34.))
-        .flex_none()
-        .px(px(11.))
+        .h(px(32.))
+        .px(px(12.))
         .rounded(px(theme::CONTROL_RADIUS))
         .cursor_pointer()
         .border_1()
-        .border_color(rgb(if selected { c.accent } else { c.line }))
-        .bg(tint(c.surface, c.accent, if selected { 0.12 } else { 0. }))
-        .text_color(rgb(if selected { c.accent } else { c.ink }))
-        .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD))
-        .hover(move |s| {
-            s.bg(tint(c.surface, c.accent, 0.17))
-                .border_color(rgb(c.accent))
-        })
         .focus(move |s| s.border_2().border_color(rgb(c.ink)))
 }
 
+pub(super) fn button(key: impl Into<gpui::ElementId>, selected: bool, c: Palette) -> Stateful<Div> {
+    control(key, c)
+        .border_color(rgb(if selected { c.accent } else { c.line }))
+        .bg(tint(
+            c.surface,
+            if selected { c.accent } else { c.ink },
+            if selected {
+                0.09
+            } else if c.dark {
+                0.05
+            } else {
+                0.
+            },
+        ))
+        .text_color(rgb(c.ink))
+        .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD))
+        .hover(move |s| s.bg(tint(c.surface, c.ink, if c.dark { 0.09 } else { 0.04 })))
+        .active(move |s| s.bg(tint(c.surface, c.ink, 0.12)))
+}
+
 pub(super) fn primary(key: &'static str, c: Palette) -> Stateful<Div> {
-    button(key, true, c)
+    control(key, c)
         .bg(rgb(c.accent))
+        .border_color(rgb(c.accent))
         .text_color(rgb(c.surface))
-        .hover(move |s| s.bg(tint(c.accent, c.ink, 0.14)))
+        .hover(move |s| s.bg(tint(c.accent, c.surface, 0.08)))
+        .active(move |s| s.bg(tint(c.accent, c.surface, 0.17)))
+}
+
+pub(super) fn toggle(key: &'static str, on: bool, c: Palette) -> Stateful<Div> {
+    control(key, c)
+        .h(px(40.))
+        .px_2()
+        .justify_between()
+        .border_color(rgb(c.surface))
+        .hover(move |s| s.bg(tint(c.surface, c.ink, 0.04)))
+        .child(label(key))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_color(rgb(c.muted))
+                        .child(label(if on { "on" } else { "off" })),
+                )
+                .child(switch(c, on)),
+        )
 }
 
 pub(super) fn panel_card(c: Palette) -> Div {
@@ -49,12 +84,6 @@ pub(super) fn panel_card(c: Palette) -> Div {
         .bg(rgb(c.surface))
         .border_1()
         .border_color(tint(c.line, c.surface, 0.38))
-        .shadow(vec![BoxShadow {
-            color: rgba((c.shadow << 8) | if c.dark { 0x24 } else { 0x0b }).into(),
-            offset: point(px(0.), px(3.)),
-            blur_radius: px(9.),
-            spread_radius: px(0.),
-        }])
 }
 
 pub(super) fn card(c: Palette, title: &'static str) -> Div {
@@ -64,13 +93,11 @@ pub(super) fn card(c: Palette, title: &'static str) -> Div {
 pub(super) fn tile(c: Palette, icon: usize) -> Div {
     div()
         .flex_none()
-        .size(px(34.))
-        .rounded(px(theme::CONTROL_RADIUS))
-        .bg(tint(c.surface, c.accent, 0.10))
+        .size(px(28.))
         .flex()
         .items_center()
         .justify_center()
-        .child(glyph(icon, c.accent))
+        .child(glyph(icon, c.ink))
 }
 
 pub(super) fn keycap(c: Palette, key: String) -> Div {
@@ -87,38 +114,57 @@ pub(super) fn keycap(c: Palette, key: String) -> Div {
         .child(key)
 }
 
-pub(super) fn switch(c: Palette, on: bool) -> Div {
+fn switch(c: Palette, on: bool) -> Div {
     div()
-        .w(px(34.))
+        .flex_none()
+        .w(px(40.))
         .h(px(20.))
         .rounded_full()
+        .border_1()
+        .border_color(rgb(if on { c.accent } else { c.muted }))
         .p(px(3.))
         .flex()
         .items_center()
         .when(on, |d| d.justify_end())
-        .bg(rgb(if on { c.accent } else { c.muted }))
-        .child(div().size(px(14.)).rounded_full().bg(rgb(c.surface)))
+        .bg(rgb(if on { c.accent } else { c.surface }))
+        .child(
+            div()
+                .size(px(12.))
+                .rounded_full()
+                .bg(rgb(if on { c.surface } else { c.muted })),
+        )
 }
 
-pub(super) fn nav(key: &'static str, icon: usize, selected: bool, c: Palette) -> Stateful<Div> {
-    let fill = tint(c.surface, c.accent, if selected { 0.13 } else { 0. });
-    let ink = if selected { c.accent } else { c.muted };
-    button(key, selected, c)
-        .h(px(40.))
-        .px_2()
-        .gap_2()
+pub(super) fn nav(
+    key: &'static str,
+    icon: usize,
+    selected: bool,
+    weight: f32,
+    c: Palette,
+) -> Stateful<Div> {
+    let fill = tint(
+        c.background,
+        c.ink,
+        if c.dark { 0.075 } else { 0.052 } * weight,
+    );
+    control(key, c)
+        .h(px(38.))
+        .px(px(1.))
+        .gap(px(10.))
         .justify_start()
         .bg(fill)
         .border_color(fill)
+        .hover(move |s| s.bg(tint(c.background, c.ink, if c.dark { 0.10 } else { 0.07 })))
+        .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD))
         .child(
             div()
                 .w(px(3.))
-                .h(px(18.))
+                .h(px(6. + 12. * weight))
                 .rounded_full()
                 .bg(rgb(c.accent))
-                .opacity(if selected { 1. } else { 0. }),
+                .opacity(weight),
         )
-        .child(glyph(icon, ink))
+        .child(glyph(icon, c.ink))
         .child(label(key))
 }
 
@@ -128,8 +174,8 @@ pub(super) fn brand(c: Palette) -> Div {
         .flex_none()
         .items_center()
         .gap_2()
-        .px_1()
-        .py_3()
+        .px_3()
+        .py_4()
         .child(
             div()
                 .size(px(34.))
@@ -147,8 +193,22 @@ pub(super) fn brand(c: Palette) -> Div {
         )
         .child(
             div()
-                .text_size(px(15.))
-                .font_weight(FontWeight::BOLD)
-                .child(label("app")),
+                .flex()
+                .flex_col()
+                .whitespace_nowrap()
+                .child(
+                    div()
+                        .text_size(px(15.))
+                        .line_height(px(19.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(label("brandName")),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(rgb(c.muted))
+                        .child(label("brandSubtitle")),
+                ),
         )
 }

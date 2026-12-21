@@ -8,45 +8,81 @@ macro_rules! diagnostic {
 }
 
 mod activation;
+#[cfg(windows)]
+#[path = "platform/catalog.rs"]
+mod catalog;
 mod config;
 mod editor;
+#[cfg(windows)]
+#[path = "platform/everything.rs"]
+mod everything;
+#[cfg(windows)]
+#[path = "platform/files.rs"]
+mod files;
+mod icons;
 #[cfg(windows)]
 #[path = "platform/instance.rs"]
 mod instance;
 mod labels;
 mod launch;
 mod layout;
+mod lens;
 mod logging;
 mod metrics;
+mod monet;
 #[cfg(windows)]
 #[path = "platform/launch.rs"]
 mod native_launch;
 #[cfg(windows)]
 mod platform;
 mod ring;
+mod search;
 mod session;
 mod text;
 mod theme;
 #[cfg(windows)]
 mod ui;
+#[cfg(windows)]
+#[path = "platform/wallpaper.rs"]
+mod wallpaper;
 
 #[cfg(windows)]
 mod runtime {
     use super::*;
+    pub use catalog::{refresh as refresh_catalog, snapshot as catalog};
     use data_logic::config::{Config, ConfigPaths, HotkeySettings};
+    pub fn icon_dir() -> Option<PathBuf> {
+        LOCAL.get().map(|p| p.join("icons"))
+    }
+    pub use files::{query as file_search, statuses as providers};
+    pub use icons::worker::load as load_icon;
     use platform::ConfigSink;
     use std::{
         path::PathBuf,
         sync::{Arc, OnceLock, RwLock},
         time::{Duration, Instant},
     };
+    pub use wallpaper::Wallpaper;
     pub const PROBE: bool = false;
     pub const CLASS: &str = "OrbitHub.Tray.1";
     pub struct Snapshot {
         pub config: Arc<Config>,
         pub recovered: bool,
     }
+    // The legacy smoke shortcut previews glass until the first explicit switch edit.
+    static GLASS_PREVIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    pub fn glass_enabled(theme: &data_logic::config::ThemeSettings) -> bool {
+        theme.liquid_glass || GLASS_PREVIEW.load(std::sync::atomic::Ordering::Relaxed)
+    }
     static LIVE: OnceLock<RwLock<Arc<Snapshot>>> = OnceLock::new();
+    static LOGS: OnceLock<PathBuf> = OnceLock::new();
+    static PORTABLE: OnceLock<bool> = OnceLock::new();
+    pub fn portable() -> bool {
+        PORTABLE.get() == Some(&true)
+    }
+    pub fn log_dir() -> Option<String> {
+        LOGS.get()?.to_str().map(str::to_owned)
+    }
     static LOCAL: OnceLock<PathBuf> = OnceLock::new();
     fn live() -> &'static RwLock<Arc<Snapshot>> {
         LIVE.get().expect("startup precedes native workers")
@@ -62,6 +98,13 @@ mod runtime {
     }
     pub fn session_dir() -> Option<PathBuf> {
         LOCAL.get().map(|p| p.join("sessions"))
+    }
+    pub fn show_on_start() -> bool {
+        snapshot().config.settings.startup.show_on_start
+    }
+    static STARTUP_ERROR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    pub fn startup_error() -> bool {
+        STARTUP_ERROR.load(std::sync::atomic::Ordering::Acquire)
     }
     pub fn triggers() -> (bool, bool) {
         let t = &snapshot().config.settings.takeover;
@@ -120,6 +163,7 @@ mod runtime {
     }
 
     fn watch(paths: ConfigPaths, publish: ConfigSink, edits: flume::Receiver<Option<Edit>>) {
+        let mut registered = None;
         let mut watch = config::Watch::default();
         let start = Instant::now();
         let initial = snapshot();
@@ -136,12 +180,29 @@ mod runtime {
                 current = next;
                 publish(current.clone(), recovered);
             }
+            let desired = current.settings.startup.autostart;
+            if !portable() && !recovered && registered != Some(desired) {
+                STARTUP_ERROR.store(
+                    instance::autostart(desired).is_err(),
+                    std::sync::atomic::Ordering::Release,
+                );
+                registered = Some(desired);
+                if startup_error() {
+                    tracing::warn!("failed to update autostart");
+                }
+            }
             match edits.recv_timeout(Duration::from_millis(150)) {
                 Ok(Some(edit)) => {
                     let result = match edit.request {
-                        config::EditRequest::Set { expected, value } => watch
-                            .edit(&paths, expected, value, &current)
-                            .map(|next| Some((next, false))),
+                        config::EditRequest::Set { expected, value } => {
+                            watch.edit(&paths, expected, value, &current).map(|next| {
+                                if matches!(value, config::Preference::LiquidGlass(_)) {
+                                    GLASS_PREVIEW
+                                        .store(false, std::sync::atomic::Ordering::Relaxed);
+                                }
+                                Some((next, false))
+                            })
+                        }
                         config::EditRequest::Change { patch, overwrite } => watch
                             .update(&paths, &current, overwrite, |next| {
                                 patch.apply(next, overwrite)
@@ -171,6 +232,10 @@ mod runtime {
     }
     pub fn start() -> Result<(), Box<dyn std::error::Error>> {
         use std::env;
+        GLASS_PREVIEW.store(
+            env::args_os().nth(1).as_deref() == Some("--liquid-glass".as_ref()),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let settings = env::args_os().nth(1).as_deref() == Some("--settings".as_ref());
         let Some(_instance) = instance::acquire(settings)? else {
             return Ok(());
@@ -181,6 +246,8 @@ mod runtime {
             env::var_os("APPDATA").map(PathBuf::from),
             env::var_os("LOCALAPPDATA").map(PathBuf::from),
         )?;
+        let _ = PORTABLE.set(paths.portable);
+        let _ = LOGS.set(paths.logs.clone());
         let _logs = logging::start(paths.logs)?;
         labels::select(
             data_logic::config::Language::System,
@@ -195,6 +262,8 @@ mod runtime {
             recovered,
         })))
         .map_err(|_| "duplicate startup")?;
+        catalog::start();
+        files::start(snapshot().config.settings.search.clone());
         let (edits, receiver) = flume::bounded(8);
         EDITS.set(edits.clone()).map_err(|_| "duplicate editor")?;
         let mut worker = None;

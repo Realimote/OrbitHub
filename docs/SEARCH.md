@@ -5,6 +5,8 @@
 
 ---
 
+[Phase 3D 手测](PHASE-3D-SMOKE.md)覆盖真实产品。应用、收藏网站与网页动作在本地构造。仅网页动作存在时默认不选中，按方向键选择再回车或直接点击。文件结果到达后保留用户选中的目标。右键在行内显示支持的动作。应用索引和文件服务需 Windows 11 24H2 验证。
+
 ## 1. 目标与非目标
 
 **目标：**
@@ -58,7 +60,7 @@ input
 | App Paths | `HKLM/HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths` |
 
 - Steam/Epic 库 v0.2。
-- 只索引可启动目标；快捷方式解析失败跳过并记 debug 日志。
+- 只索引可启动目标；解析失败或目标不在本地磁盘的快捷方式跳过。
 
 ### 3.2 刷新
 
@@ -100,7 +102,7 @@ Everything → Listary → Explorer
 
 - v1 **只走 IPC**（`WM_COPYDATA` 打到 Everything 的隐藏窗口）；不做 HTTP Server 兜底。
 - 引导：安装 Everything Service，Everything 以普通权限运行。管理员运行时 IPC 会被 UIPI 挡掉；设置页提示“Service + 非提权”，**不引导开 HTTP**。
-- 不自动启动 Everything；只提供“启动 Everything”按钮。
+- 不自动启动 Everything。设置提供官网入口与连接测试。
 - 查询：文件名/路径匹配；返回路径、是否文件夹、大小/修改时间（可选）。
 - 每次文件查询前实时探测（`FindWindow` 隐藏窗口），带短缓存与退避。
 
@@ -195,7 +197,7 @@ Everything → Listary → Explorer
 | 状态 | 含义 | 引导 |
 |---|---|---|
 | Connected | 可用 | 显示 Test/端口 |
-| Not running | 已安装未运行 | “启动 Everything”按钮（不自动） |
+| Not running | 已安装未运行 | 手动运行后重试连接 |
 | API disabled | Listary HTTP 未开 | 开启说明 + 端口 |
 | IPC denied | Everything 权限受限 | 提示“安装 Service + 非提权运行”，不引导开 HTTP |
 | Not installed | 未安装 | 官方下载链接 |

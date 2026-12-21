@@ -60,6 +60,7 @@
       "layout": "ring",
       "mode": "system",
       "accent": "blue",
+      "liquidGlass": false,
       "reducedMotion": "system"
     },
     "takeover": {
@@ -80,6 +81,8 @@
     "search": {
       "everything": { "enabled": true },
       "listary": { "enabled": true, "port": 38431 },
+      "excludeUninstall": true,
+      "favicons": true,
       "engine": "bing",
       "limits": { "apps": 8, "files": 8, "websites": 4, "web": 1 }
     },
@@ -101,7 +104,8 @@
 | `language` | `system` / `zh-CN` / `en-US` | 首次跟系统；设置页可覆盖 |
 | `theme.layout` | `ring` / `list` | v0.1 只实现 `ring`；`list` 值接受但回退 `ring` + 警告 |
 | `theme.mode` | `system` / `light` / `dark` | |
-| `theme.accent` | 预设 token | `blue` / `violet` / `emerald` / `amber` / `rose` / `slate`（v1 预设） |
+| `theme.accent` | 内置强调色 | 默认 `blue`，可选 `violet` / `emerald` / `amber` / `rose` / `slate` / `monet`。最后一项根据本地壁纸生成深浅配色。读取失败时临时使用蓝色，不改写选择。旧版不认识新枚举值，降级前先选择固定预设。 |
+| `theme.liquidGlass` | boolean | 实验性主环胶囊材质，默认 false。旧配置缺省时关闭，设置页切换后自动保存 |
 | `theme.reducedMotion` | `system` / `reduce` / `allow` | 跟随系统默认 |
 | `takeover.winTap` | boolean | 是否接管裸 Win |
 | `takeover.winS` | boolean | 是否接管 Win+S |
@@ -115,8 +119,10 @@
 | `search.everything.enabled` | boolean | 用户可禁用 |
 | `search.listary.enabled` | boolean | |
 | `search.listary.port` | 1–65535 | 默认 38431 |
+| `search.excludeUninstall` | boolean | 默认开启，过滤应用索引中的卸载项 |
+| `search.favicons` | boolean | 默认开启，仅新增网站或手动刷新时允许联网。关闭后可读本地缓存 |
 | `search.engine` | `bing` / `google` / `duckduckgo` / `baidu` | Web 行默认引擎 |
-| `search.limits` | 正整数 | v1 默认 8/8/4/1；可限制在 1–12/1–12/1–8/1 |
+| `search.limits` | 正整数 | 3D 按 8/8/4/1 封顶，设置页只读。旧配置缺少新开关时使用默认值，schemaVersion 不变 |
 | `terminal.cwd` | 路径/环境变量 | 默认 `%USERPROFILE%` |
 | `terminal.preferWindowsTerminal` | boolean | 没装则自动 conhost |
 | `logging.level` | `error` / `warn` / `info` / `debug` | 默认 `info` |
@@ -246,7 +252,7 @@
 }
 ```
 
-- Phase 3C 首次创建配置时写入四个可编辑的终端条目，各有独立 UUID。已有配置保持原样。终端页可按 shell、权限、空参数和默认工作目录补齐缺项，保留已有名称、顺序和停用状态。液态玻璃仅用启动参数选择，不增加配置字段。
+- Phase 3C 首次创建配置时写入四个可编辑的终端条目，各有独立 UUID。已有配置保持原样。终端页可按 shell、权限、空参数和默认工作目录补齐缺项，保留已有名称、顺序和停用状态。
 - `shell`：`cmd` / `powershell` / `pwsh`；v1 四默认项 = cmd / powershell / cmd(admin) / powershell(admin)。
 - `pwsh` 仅当安装时可选；不是默认第五项。
 - `args`：字符串数组。
@@ -361,13 +367,15 @@ load config.json
   "schemaVersion": 1,
   "settings": {
     "language": "system",
-    "theme": { "layout": "ring", "mode": "system", "accent": "blue", "reducedMotion": "system" },
+    "theme": { "layout": "ring", "mode": "system", "accent": "blue", "liquidGlass": false, "reducedMotion": "system" },
     "takeover": { "winTap": true, "winS": true },
     "hotkeys": { "openMainFallback": "Alt+Space", "openSearchFallback": null, "toggleList": null, "openSettings": null, "pauseTakeover": null },
     "startup": { "autostart": true, "showOnStart": false },
     "search": {
       "everything": { "enabled": true },
       "listary": { "enabled": true, "port": 38431 },
+      "excludeUninstall": true,
+      "favicons": true,
       "engine": "bing",
       "limits": { "apps": 8, "files": 8, "websites": 4, "web": 1 }
     },

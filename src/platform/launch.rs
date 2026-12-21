@@ -23,7 +23,7 @@ use windows::{
     },
 };
 
-struct ProcessEnv;
+pub(crate) struct ProcessEnv;
 impl Environment for ProcessEnv {
     fn var(&self, name: &str) -> Option<String> {
         env::var(name).ok()
@@ -39,6 +39,15 @@ fn native_error(error: windows::core::Error) -> Failure {
 }
 
 fn execute(file: &str, params: &str, cwd: Option<&str>, admin: bool) -> Result<(), Failure> {
+    shell_execute(file, params, cwd, admin).map_err(native_error)
+}
+
+fn shell_execute(
+    file: &str,
+    params: &str,
+    cwd: Option<&str>,
+    admin: bool,
+) -> windows::core::Result<()> {
     let file = HSTRING::from(file);
     let params = HSTRING::from(params);
     let dir = cwd.map(HSTRING::from);
@@ -57,7 +66,7 @@ fn execute(file: &str, params: &str, cwd: Option<&str>, admin: bool) -> Result<(
         ..Default::default()
     };
     // SAFETY: all strings outlive this synchronous call. No process handle requested.
-    unsafe { ShellExecuteExW(&mut info) }.map_err(native_error)
+    unsafe { ShellExecuteExW(&mut info) }
 }
 
 fn system_dir() -> Result<String, Failure> {
@@ -87,6 +96,24 @@ fn require_dir(path: &str) -> Result<(), Failure> {
 
 fn dispatch(plan: Plan) -> Outcome {
     match plan {
+        Plan::Document(file) => {
+            require_file(&file)?;
+            execute(&file, "", None, false)?;
+        }
+        Plan::Explorer(query) => {
+            use provider_logic::explorer::{build_search_ms_url, build_this_pc_retry_url};
+            let uri = build_search_ms_url(&query).map_err(|_| Failure::Invalid)?;
+            match shell_execute(&uri, "", None, false) {
+                Err(e)
+                    if e.code()
+                        == windows::Win32::Foundation::ERROR_PATH_NOT_FOUND.to_hresult() =>
+                {
+                    let retry = build_this_pc_retry_url(&query).map_err(|_| Failure::Invalid)?;
+                    execute(&retry, "", None, false)?;
+                }
+                other => other.map_err(native_error)?,
+            }
+        }
         Plan::Open(url) => execute(&url, "", None, false)?,
         Plan::Folder { path, new_window } => {
             require_dir(&path)?;

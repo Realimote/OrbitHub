@@ -211,7 +211,7 @@ Files / Websites / Applications / Terminal 页负责条目 CRUD、排序、图�
 侧边栏顺序：**General → Files → Websites → Applications → Terminal → Search → HotKeys → Appearance → 项目说明/About**。
 - General：Capsules 六类名称/图标、自启、语言、启动行为、便携信息、更新检查（v0.2）。
 - Search：provider 卡片/状态/Test/端口/引擎/条数/Explorer 提示与官方链接。
-- Appearance：Ring/List（List 随 v0.2）、深浅色/跟随系统、强调色、token、reduced motion；v0.1.0 只保留深浅色/强调色/reduced motion。
+- Appearance：Ring/List（List 随 v0.2）、深浅色/跟随系统、强调色、token、reduced motion；v0.1.0 原定只保留深浅色/强调色/reduced motion。实验性开关见文末 2026-12-20 修订。
 - About：版本、MIT、GitHub、第三方/致谢、日志/诊断、快捷键速查、灵感来源。
 
 ### U-013 · 双语 — locked
@@ -444,3 +444,15 @@ MIT；v0.1.0 前不收外部 PR；LICENSE 第一天放；README 中英双语；�
 ### 2026-12-19 · U-009 修订 · Phase 3A 胶囊动效
 
 维护者根据首轮录屏确认取消待机呼吸和悬停抬升、缩放，避免胶囊与文字抖动。主环胶囊保持定宽、定中心，悬停时仍在 140 ms 内增亮并展开第二行。移开时胶囊和短弧经过中亮再淡出。12 s 高光沿主轨内侧绕行，经过的胶囊只亮到中亮，不触发选择。减少动态效果、隐藏暂停和其他 U-009 约定不变。仅影响 v0.1 视觉，无配置迁移或发布范围变化。按 [Phase 3A 复测清单](docs/PHASE-3A-SMOKE.md)检查。
+
+### 2026-12-20 · U-012 修订 · 实验性胶囊材质
+
+维护者完成新版验证后确认，将已有的液态玻璃实验移到外观页强调色下方，允许随时切换并记住选择。新增“实验性功能 → 启用液态玻璃效果”。开启后六个主环胶囊使用固定中性材质，其他区域继续应用明暗模式和强调色。遵守 U-010，不采样或模糊桌面。
+
+配置沿用 schemaVersion 1，新增可选布尔值 `settings.theme.liquidGlass`，缺省关闭，无需迁移。页面路由、进程结构、两张图的节点与转移及发布范围不变。按 [3C 手测清单](docs/PHASE-3C-SMOKE.md)复测切换、重启、动效与焦点。
+
+### 2026-12-21 · U-009、U-012、G-004 补充 · 胶囊文字与壁纸取色
+
+维护者复测发现中英文长标签显示不全。保留主副环的固定宽度与位置，停留或键盘选中时仅滚动超宽文字，减少动态效果时改用静态提示。设置沿用现有侧栏顺序，按 WinUI 3 风格调整。玻璃实验继续使用主环中性材质，边缘按胶囊半径折射内置光影，不采样桌面。
+
+按维护者本轮要求，将路线图中原暂缓的莫奈取色作为内置强调色选项纳入本轮。仅选择 `settings.theme.accent` 为 `monet` 时读取本地壁纸，失败临时回退蓝色。六种预设、默认值和 schemaVersion 1 不变，旧配置无需迁移。回退旧程序前先选固定预设。进程、页面及状态图不变。按 [3C 手测清单](docs/PHASE-3C-SMOKE.md)复测。

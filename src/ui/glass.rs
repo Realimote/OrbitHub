@@ -1,30 +1,43 @@
-//! Local highlights follow the capsule contour. No desktop sampling or extra timer.
-use super::orbit::{surface, tint};
-use crate::theme::{Palette, GLINT};
-use gpui::{
-    canvas, linear_color_stop, linear_gradient, point, prelude::*, px, rgba, BoxShadow, Div,
-    PathBuilder, Rgba,
+//! The lens is a retained GPUI image. Text, icons and the moving reflection are
+//! separate layers, so only the material needs to be prepared on the worker.
+use super::orbit::tint;
+use crate::{
+    lens::{self, Lens},
+    theme::{Palette, GLINT},
 };
+use gpui::{
+    canvas, div, fill, linear_color_stop, linear_gradient, point, prelude::*, px, rgba, BoxShadow,
+    Div, PathBuilder, RenderImage,
+};
+use image::{Frame, Rgba, RgbaImage};
+use std::sync::Arc;
 
-pub fn capsule(c: Palette, light: f32) -> Div {
-    let ice = tint(c.surface, c.accent, 0.09 + 0.11 * light);
-    let base = tint(c.background, c.surface, 0.3);
-    let edge = tint(c.line, c.accent, 0.42 + 0.58 * light);
-    let underside = Rgba {
-        a: if c.dark { 0.88 } else { 0.82 },
-        ..base
-    };
-    let top = Rgba {
-        a: 0.84 + 0.08 * light,
-        ..ice
-    };
-    let shadow = |color, y, blur| BoxShadow {
-        color,
+pub fn prepare() -> Arc<RenderImage> {
+    let frames = (0..lens::FRAME_COUNT)
+        .map(|index| {
+            let lens = Lens::new(index);
+            let (w, h) = lens.dimensions();
+            let pixels = RgbaImage::from_fn(w, h, |x, y| Rgba(lens.pixel(x, y)));
+            Frame::new(pixels)
+        })
+        .collect::<Vec<_>>();
+    Arc::new(RenderImage::new(frames))
+}
+
+pub fn capsule(
+    c: Palette,
+    light: f32,
+    image: Option<Arc<RenderImage>>,
+    frame: usize,
+    local_angle: Option<f32>,
+) -> Div {
+    let shadow = |alpha, y, blur, spread| BoxShadow {
+        color: rgba((c.shadow << 8) | alpha).into(),
         offset: point(px(0.), px(y)),
         blur_radius: px(blur),
-        spread_radius: px(0.),
+        spread_radius: px(spread),
     };
-    let sheen = canvas(
+    let lens = canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
             let w = f32::from(bounds.size.width);
@@ -33,76 +46,87 @@ pub fn capsule(c: Palette, light: f32) -> Div {
             if r < 5. || w < h {
                 return;
             }
-            let at = |x, y| bounds.origin + point(px(x), px(y));
-            // A shallow curved reflection tapers across the upper half, under the label.
-            let mut reflection = PathBuilder::fill();
-            reflection.move_to(at(2., r));
-            reflection.cubic_bezier_to(at(r, 2.), at(2., r * 0.45), at(r * 0.45, 2.));
-            reflection.line_to(at(w - r, 2.));
-            reflection.cubic_bezier_to(at(w - 2., r), at(w - r * 0.45, 2.), at(w - 2., r * 0.45));
-            reflection.cubic_bezier_to(at(2., r), at(w * 0.68, 0.), at(w * 0.32, h * 0.68));
-            reflection.close();
-            if let Ok(p) = reflection.build() {
-                window.paint_path(
-                    p,
-                    linear_gradient(
-                        172.,
-                        linear_color_stop(
-                            rgba((GLINT << 8) | if c.dark { 0x29 } else { 0x86 }),
-                            0.,
-                        ),
-                        linear_color_stop(rgba(GLINT << 8), 1.),
-                    ),
+            let painted = image.is_some_and(|texture| {
+                window
+                    .paint_image(bounds, px(r).into(), texture, frame, false)
+                    .is_ok()
+            });
+            if !painted {
+                // Also covers the first frames while the texture is being prepared.
+                let fallback = linear_gradient(
+                    158.,
+                    linear_color_stop(tint(c.surface, GLINT, light), 0.),
+                    linear_color_stop(tint(c.background, c.surface, 0.12 + 0.35 * light), 1.),
                 );
+                window.paint_quad(fill(bounds, fallback).corner_radii(px(r)));
             }
-            // Two asymmetric rim reflections. The moving main-track light
-            // lengthens the glint without moving the capsule or its content.
+            // Keep coverage independent of the sweep. Two soft, moving
+            // glints follow the real outline, including between cached heights.
+            let phase = local_angle.map_or(-0.55, f32::sin);
+            let shine = |amount: f32| rgba((GLINT << 8) | (amount * 255.) as u32);
             for upper in [true, false] {
-                let edge_point = |x, y| if upper { at(x, y) } else { at(w - x, h - y) };
-                let mut rim = PathBuilder::stroke(px(if upper { 1.5 } else { 1.1 }));
-                rim.move_to(edge_point(1.4, r));
-                rim.cubic_bezier_to(
-                    edge_point(r, 1.4),
-                    edge_point(1.4, 0.46 * r),
-                    edge_point(0.46 * r, 1.4),
-                );
-                rim.line_to(edge_point(w * (0.49 + 0.2 * light), 1.4));
-                if let Ok(p) = rim.build() {
-                    let color = if upper { GLINT } else { c.accent };
-                    window.paint_path(
-                        p,
-                        linear_gradient(
-                            if upper { 105. } else { 285. },
-                            linear_color_stop(
-                                rgba((color << 8) | if upper { 0xe8 } else { 0xb0 }),
-                                0.,
-                            ),
-                            linear_color_stop(rgba(color << 8), 1.),
-                        ),
-                    );
+                let at = |x: f32, y: f32| {
+                    let (x, y) = if upper { (x, y) } else { (w - x, h - y) };
+                    bounds.origin + point(px(x), px(y))
+                };
+                let peak = (0.38 + 0.27 * phase) * w;
+                for (width, intensity) in [(3.0, 0.22), (1.0, 0.82)] {
+                    let inset = width / 2. + 0.25;
+                    let ctrl = inset + 0.448 * (r - inset);
+                    let mut rim = PathBuilder::stroke(px(width));
+                    rim.move_to(at(inset, r));
+                    rim.cubic_bezier_to(at(r, inset), at(inset, ctrl), at(ctrl, inset));
+                    rim.line_to(at(w - r, inset));
+                    rim.cubic_bezier_to(at(w - inset, r), at(w - ctrl, inset), at(w - inset, ctrl));
+                    if let Ok(path) = rim.build() {
+                        let strength = intensity * (0.52 + 0.48 * light);
+                        // GPUI's gradients have two stops. Split at the peak via
+                        // a bounded content mask to fade out in both directions.
+                        let center = at(peak, 0.).x;
+                        let reach = px(w * 0.32);
+                        for left in [true, false] {
+                            let (from, to) = if left {
+                                (center - reach, center)
+                            } else {
+                                (center, center + reach)
+                            };
+                            let mask = gpui::ContentMask {
+                                bounds: gpui::Bounds::from_corners(
+                                    point(from, bounds.top()),
+                                    point(to, bounds.bottom()),
+                                ),
+                            };
+                            let (a, b) = if left { (0., strength) } else { (strength, 0.) };
+                            let start = f32::from(from - bounds.left()) / w;
+                            window.with_content_mask(Some(mask), |window| {
+                                window.paint_path(
+                                    path.clone(),
+                                    linear_gradient(
+                                        90.,
+                                        linear_color_stop(shine(a), start),
+                                        linear_color_stop(shine(b), start + 0.32),
+                                    ),
+                                );
+                            });
+                        }
+                    }
                 }
             }
         },
     )
     .absolute()
-    .left_0()
-    .top_0()
-    .size_full();
+    .inset_0();
 
-    surface(c, false)
-        .bg(linear_gradient(
-            158.,
-            linear_color_stop(top, 0.),
-            linear_color_stop(underside, 1.),
-        ))
-        .border_color(edge)
+    div()
+        .flex()
+        .items_center()
+        .rounded_full()
+        .border_1()
+        .border_color(rgba((GLINT << 8) | (58. + 82. * light) as u32))
         .shadow(vec![
-            shadow(rgba((c.shadow << 8) | 0x32).into(), 5., 12.),
-            shadow(
-                rgba((c.accent << 8) | (28. + 42. * light) as u32).into(),
-                1.,
-                6. + 4. * light,
-            ),
+            shadow(0x27, 6., 13., -3.),
+            shadow(0x16, 1., 3., 0.),
+            shadow(0x1a, 0., 0.5, 0.5),
         ])
-        .child(sheen)
+        .child(lens)
 }

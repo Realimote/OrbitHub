@@ -1,5 +1,5 @@
-//! Ring and search preview. Only explicit selection dispatches a launch.
-use super::orbit::{capsule, glyph, surface, tint, track};
+//! Ring and search. Only explicit selection dispatches a launch.
+use super::orbit::{capsule, glyph, surface, tint, track, Slot};
 use crate::{
     activation::Page,
     labels::{self, label},
@@ -9,33 +9,173 @@ use crate::{
     runtime,
     theme::Palette,
 };
-use data_logic::config::{Category, CategoryId, ReducedMotion};
+use data_logic::config::{Category, CategoryId, Item, ReducedMotion};
 use gpui::{
     div, prelude::*, px, rgb, Context, Div, FocusHandle, FontWeight, KeyDownEvent, MouseButton,
     MouseMoveEvent, Pixels, Point, Window,
 };
-use std::{f32::consts::TAU, time::Instant};
+use std::time::{Duration, Instant};
+
+mod results;
+
+struct Capsule<'a> {
+    image: Option<gpui::AnyElement>,
+    name: &'a str,
+    hint: &'a str,
+    icon: usize,
+    index: usize,
+}
+
+impl<'a> Capsule<'a> {
+    fn category(category: &'a Category, index: usize) -> Self {
+        let hint = [
+            "hintFiles",
+            "hintWebsites",
+            "hintApplications",
+            "hintTerminal",
+            "hintSearch",
+            "hintSettings",
+        ][index];
+        Self {
+            image: None,
+            name: labels::category(category),
+            hint: label(hint),
+            icon: super::orbit::category_icon(category, index),
+            index,
+        }
+    }
+
+    fn item(category: &'a Category, item: &'a Item, index: usize, cx: &mut gpui::App) -> Self {
+        let admin = launch::admin(item);
+        let icon = item
+            .icon()
+            .and_then(|icon| icon.name.as_deref())
+            .and_then(|name| {
+                CategoryId::ALL
+                    .iter()
+                    .position(|id| id.default_icon() == name)
+            })
+            .unwrap_or_else(|| super::orbit::category_icon(category, category.id as usize));
+        Self {
+            image: if admin {
+                None
+            } else {
+                super::icons::item(item, cx)
+            },
+            name: item.name().unwrap_or_default(),
+            hint: if admin {
+                label("admin")
+            } else {
+                item.subtitle()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| labels::category(category))
+            },
+            icon: if admin { 9 } else { icon },
+            index,
+        }
+    }
+
+    fn settings(index: usize) -> Self {
+        Self {
+            image: None,
+            name: ring::settings_names()[index],
+            hint: label(["windowsSettingsHint", "hubSettingsHint"][index]),
+            icon: [7, 8][index],
+            index,
+        }
+    }
+}
+
+const PILL_PADDING: f32 = 7.;
+const PILL_GAP: f32 = 4.;
+const ICON_SIZE: f32 = 28.;
+const KEY_WIDTH: f32 = 17.;
+
+fn single_line(value: &str) -> String {
+    value.replace(['\n', '\r', '\t', '\0'], " ")
+}
+
+impl Capsule<'_> {
+    fn overflows(&self, window: &Window, width: f32) -> bool {
+        let measure = |text: String, size, bold| {
+            let mut style = window.text_style();
+            if bold {
+                style.font_weight = FontWeight::SEMIBOLD;
+            }
+            let run = style.to_run(text.len());
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(text.into(), px(size), &[run], None)
+                    .width,
+            )
+        };
+        let key = KEY_WIDTH.max(measure((self.index + 1).to_string(), 11., false) + 2.);
+        let space = width - 2. * (1. + PILL_PADDING + PILL_GAP) - ICON_SIZE - key;
+        measure(single_line(self.name), 13., true) > space
+            || measure(single_line(self.hint), 11., false) > space
+    }
+}
+
+/// Clip the shaped text to the actual flex allocation between icon and number.
+/// Keep GPUI's ellipsis until the user deliberately lingers on the capsule.
+fn caption(value: &str, ink: u32, title: bool, reading: Option<f32>) -> Div {
+    let height = px(if title { 19. } else { 16. });
+    let size = px(if title { 13. } else { 11. });
+    let text = single_line(value);
+    let row = div()
+        .w_full()
+        .h(height)
+        .flex_none()
+        .overflow_hidden()
+        .text_size(size)
+        .line_height(height)
+        .text_color(rgb(ink))
+        .when(title, |d| d.font_weight(FontWeight::SEMIBOLD));
+    let Some(seconds) = reading.filter(|t| *t > ring::CAPTION_DELAY) else {
+        return row.truncate().child(text);
+    };
+    row.child(
+        gpui::canvas(
+            |_, _, _| (),
+            move |bounds, _, window, cx| {
+                let run = window.text_style().to_run(text.len());
+                let line = window
+                    .text_system()
+                    .shape_line(text.into(), size, &[run], None);
+                let dx = ring::caption_offset((line.width - bounds.size.width).into(), seconds);
+                let origin = bounds.origin - gpui::point(px(dx), px(0.));
+                let _ = line.paint(origin, height, window, cx);
+            },
+        )
+        .size_full(),
+    )
+}
 
 pub struct RingView {
     focus: FocusHandle,
+    search: results::Search,
     commands: flume::Sender<Command>,
     page: Page,
     hot: Option<usize>,
-    liquid_glass: bool,
     pointer: Option<Point<Pixels>>,
+    keyboard_selection: bool,
+    reading: Option<(usize, Instant)>,
     children: Children,
     shown: Option<std::sync::Arc<data_logic::config::Config>>,
     launching: bool,
     system_motion: bool,
     session: u64,
     opened: Instant,
-    changed: Instant,
+    reveal: ring::Reveal,
+    // Keep the current orbit behind the search fade, without enabling its controls.
+    ring_category: Option<CategoryId>,
+    swap: Option<Instant>,
     frame: Instant,
-    pills: [ring::Pill; 6],
+    pills: [ring::Pill; ring::LIMIT],
+    lenses: Option<std::sync::Arc<gpui::RenderImage>>,
+    preparing: Option<gpui::Task<()>>,
     search_transition: ring::SearchTransition,
-    settings_transition: ring::SettingsTransition,
-    // Keep the outgoing satellite highlight independent of the next subring.
-    settings_selection: usize,
 }
 
 impl RingView {
@@ -52,49 +192,78 @@ impl RingView {
         .detach();
         Self {
             focus: cx.focus_handle(),
+            search: results::Search::new(cx),
             commands,
             page: Page::Ring,
             hot: None,
-            liquid_glass: std::env::args_os().nth(1).as_deref() == Some("--liquid-glass".as_ref()),
             pointer: None,
+            keyboard_selection: false,
+            reading: None,
             children: Children::default(),
             shown: None,
             launching: false,
             system_motion: false,
             session: 0,
             opened: Instant::now(),
-            changed: Instant::now(),
+            reveal: ring::Reveal::new(Instant::now()),
+            ring_category: None,
+            swap: None,
             frame: Instant::now(),
             pills: Default::default(),
+            lenses: None,
+            preparing: None,
             search_transition: Default::default(),
-            settings_transition: Default::default(),
-            settings_selection: 0,
         }
     }
 
     pub fn set_page(&mut self, page: Page, _: &str, session: u64, _: u64, system_motion: bool) {
+        let now = Instant::now();
+        let fresh = self.session != session;
+        if fresh || page != Page::Search {
+            let category = match page {
+                Page::Children(id) => Some(id),
+                _ => None,
+            };
+            self.swap = (!fresh
+                && page != self.page
+                && (category.is_some() || matches!(self.page, Page::Children(_))))
+            .then_some(now);
+            self.ring_category = category;
+            self.hot = None;
+            self.pointer = None;
+            self.shown = None;
+            self.children = Children::default();
+            self.pills = Default::default();
+        }
+        self.reading = None;
+        self.keyboard_selection = false;
         self.page = page;
-        self.hot = None;
-        self.pointer = None;
-        self.shown = None;
-        self.children = Children::default();
         self.system_motion = system_motion;
-        self.changed = Instant::now();
-        // Search and subrings stop requesting frames when idle.
-        self.frame = self.changed;
-        if self.session != session {
+        // Fully expanded search stops requesting frames when idle.
+        self.frame = now;
+        if fresh {
             self.session = session;
             self.launching = false;
             // Direct Win+S should never flash the ring.
             self.search_transition.advance(page == Page::Search, 1.);
-            self.settings_transition = Default::default();
-            self.opened = self.changed;
-            self.pills = Default::default();
+            self.opened = now;
+            self.reveal = ring::Reveal::new(now);
+        } else if self.reveal.closing {
+            self.reveal.reopen(now);
         }
     }
 
+    fn motion(&self, preference: ReducedMotion) -> bool {
+        crate::theme::motion_enabled(preference, self.system_motion)
+    }
+
+    pub fn begin_close(&mut self) -> Option<Duration> {
+        self.motion(runtime::snapshot().config.settings.theme.reduced_motion)
+            .then(|| self.reveal.close(Instant::now()))
+    }
+
     pub fn focus_handle(&self) -> &FocusHandle {
-        &self.focus
+        &self.search.focus
     }
 
     fn send(&self, cmd: Command) {
@@ -102,16 +271,22 @@ impl RingView {
     }
 
     fn enter(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.reveal.closing {
+            return;
+        }
         let request = match self.page {
             Page::Ring | Page::Search => {
-                self.send(Command::Navigate(Some(CategoryId::ALL[index])));
+                if let Some(&category) = CategoryId::ALL.get(index) {
+                    self.send(Command::Navigate(Some(category)));
+                }
                 return;
             }
             Page::Children(CategoryId::Settings) if index == 1 => {
                 self.send(Command::Settings);
                 return;
             }
-            Page::Children(CategoryId::Settings) => Request::WindowsSettings,
+            Page::Children(CategoryId::Settings) if index == 0 => Request::WindowsSettings,
+            Page::Children(CategoryId::Settings) => return,
             Page::Children(category) => {
                 let Some(shown) = self.shown.clone() else {
                     return;
@@ -133,6 +308,10 @@ impl RingView {
                 }
             }
         };
+        self.dispatch(request, cx);
+    }
+
+    fn dispatch(&mut self, request: Request, cx: &mut Context<Self>) {
         if self.launching {
             return;
         }
@@ -164,13 +343,17 @@ impl RingView {
 
     fn advance(&mut self, forward: bool, wheel: bool) {
         match self.page {
-            Page::Ring if !wheel => self.hot = ring::step(self.hot, 6, forward),
+            Page::Ring if !wheel => {
+                self.hot = ring::step(self.hot, 6, forward);
+                self.keyboard_selection = true;
+            }
             Page::Children(id) => {
                 let snapshot = runtime::snapshot();
                 if let Some(c) = snapshot.config.categories.iter().find(|c| c.id == id) {
                     let count = ring::entries(c).len();
                     if !wheel || count > ring::LIMIT {
                         self.children.advance(count, forward, wheel);
+                        self.keyboard_selection = true;
                     }
                 }
             }
@@ -179,6 +362,16 @@ impl RingView {
     }
 
     fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.reveal.closing {
+            return;
+        }
+        if self.search.input.read(cx).line.mark.is_some() {
+            return;
+        }
+        if self.page == Page::Search {
+            self.search_key(event, cx);
+            return;
+        }
         let k = &event.keystroke;
         if k.modifiers.control || k.modifiers.alt || k.modifiers.platform || k.modifiers.shift {
             return;
@@ -202,48 +395,83 @@ impl RingView {
             }
             _ => return,
         }
+        cx.stop_propagation();
         cx.notify();
     }
 
-    fn pill(&self, c: Palette, category: &Category, i: usize, light: f32) -> Div {
-        let expansion = self.pills[i].expansion;
-        let hint = [
-            "hintFiles",
-            "hintWebsites",
-            "hintApplications",
-            "hintTerminal",
-            "hintSearch",
-            "hintSettings",
-        ][i];
-        let icon = super::orbit::category_icon(category, i);
-        let mut text = div().flex_1().min_w_0().flex().flex_col().child(
-            div()
-                .truncate()
-                .text_size(px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(c.ink))
-                .child(labels::category(category).to_owned()),
-        );
+    fn sync_glass(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !enabled {
+            self.preparing = None;
+            if let Some(image) = self.lenses.take() {
+                let _ = window.drop_image(image);
+            }
+        } else if self.lenses.is_none() && self.preparing.is_none() {
+            let worker = cx.background_spawn(async { super::glass::prepare() });
+            self.preparing = Some(cx.spawn(async move |view, cx| {
+                let image = worker.await;
+                let _ = view.update(cx, |this, cx| {
+                    this.lenses = Some(image);
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
+    fn pill(
+        &self,
+        c: Palette,
+        content: Capsule<'_>,
+        slot: usize,
+        light: f32,
+        glass: bool,
+        sweep: Option<f32>,
+    ) -> Div {
+        let c = c.capsule(glass);
+        let expansion = self.pills[slot].expansion;
+        let Capsule {
+            image,
+            name,
+            hint,
+            icon,
+            index,
+        } = content;
+        let reading = self
+            .reading
+            .filter(|(i, _)| *i == index)
+            .map(|(_, start)| self.frame.duration_since(start).as_secs_f32());
+        let mut text = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(caption(name, c.ink, true, reading));
         if expansion > 0. {
             text = text.child(
                 div()
-                    .truncate()
-                    .text_size(px(11.))
-                    .line_height(px(16.))
                     .h(px(16. * expansion))
                     .overflow_hidden()
                     .opacity(expansion)
-                    .text_color(rgb(c.muted))
-                    .child(label(hint)),
+                    .child(caption(hint, c.muted, false, reading)),
             );
         }
-        let body = if self.liquid_glass {
-            super::glass::capsule(c, light)
+        let body = if glass {
+            super::glass::capsule(
+                c,
+                light,
+                self.lenses.clone(),
+                crate::lens::frame(slot, expansion),
+                sweep.map(|a| a - ring::angle(slot)),
+            )
         } else {
             capsule(c, light)
         };
-        body.px(px(8.))
-            .gap(px(6.))
+        let icon_fill = if glass {
+            tint(c.surface, c.ink, 0.05 + 0.09 * light)
+        } else {
+            tint(c.surface, c.accent, 0.12 + 0.88 * light)
+        };
+        body.px(px(PILL_PADDING))
+            .gap(px(PILL_GAP))
             .when(self.page != Page::Search, |d| d.cursor_pointer())
             .child(
                 div()
@@ -251,10 +479,20 @@ impl RingView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(px(28.))
+                    .size(px(ICON_SIZE))
                     .rounded_full()
-                    .bg(tint(c.surface, c.accent, 0.12 + 0.88 * light))
-                    .child(glyph(icon, if light > 0.64 { c.surface } else { c.ink })),
+                    .bg(icon_fill)
+                    .child(image.unwrap_or_else(|| {
+                        glyph(
+                            icon,
+                            if !glass && light > 0.64 {
+                                c.surface
+                            } else {
+                                c.ink
+                            },
+                        )
+                        .into_any_element()
+                    })),
             )
             .child(text)
             .child(
@@ -263,180 +501,73 @@ impl RingView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(px(17.))
+                    .min_w(px(KEY_WIDTH))
+                    .h(px(17.))
                     .rounded_full()
-                    .bg(rgb(c.background))
+                    .bg(rgb(if glass { c.surface } else { c.background }))
                     .border_1()
                     .border_color(tint(c.line, c.accent, light))
                     .text_color(tint(c.muted, c.accent, light))
                     .text_size(px(11.))
-                    .child((i + 1).to_string()),
+                    .child((index + 1).to_string()),
             )
     }
 
-    fn subring(
-        &mut self,
-        mut root: Div,
-        c: Palette,
-        parent: usize,
-        category: &Category,
-        elapsed: f32,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let items: Vec<_> = category.items.iter().filter(launch::visible).collect();
-        if items.is_empty() {
-            return root.child(
-                surface(c, false)
-                    .absolute()
-                    .left(px(MID - 95.))
-                    .top(px(MID - 29.))
-                    .w(px(190.))
-                    .h(px(58.))
-                    .flex_col()
-                    .justify_center()
-                    .text_color(rgb(c.ink))
-                    .text_sm()
-                    .child(label("emptyTitle"))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(c.muted))
-                            .child(label("emptyDetails")),
-                    ),
-            );
+    fn hover(&mut self, position: Point<Pixels>, index: Option<usize>, cx: &mut Context<Self>) {
+        if self.pointer == Some(position) {
+            return;
         }
-        if self.children.selected >= items.len()
-            || self.children.offset >= items.len()
-            || (items.len() <= ring::LIMIT && self.children.offset > 0)
-        {
-            self.children = Children::default();
-        }
-        root = root.child(
-            div()
-                .absolute()
-                .left(px(MID - ring::INNER))
-                .top(px(MID - ring::INNER))
-                .size(px(2. * ring::INNER))
-                .rounded_full()
-                .border_1()
-                .border_color(rgb(c.line)),
-        );
-        for (slot, (i, x, y)) in self.children.slots(parent, items.len()).enumerate() {
-            let selected = i == self.children.selected;
-            let appear = ((elapsed - slot as f32 * ring::CHILD_STAGGER) / 0.14).clamp(0., 1.);
-            let button = self
-                .child_button(c, i, selected, (x, y), appear > 0., cx)
-                .opacity(appear)
-                .child((i + 1).to_string())
-                .when(launch::admin(items[i]), |button| {
-                    button.child(
-                        surface(c, true)
-                            .absolute()
-                            .top(px(-6.))
-                            .right(px(-6.))
-                            .size(px(22.))
-                            .justify_center()
-                            .child(glyph(9, c.accent)),
-                    )
-                });
-            root = root.child(button);
-        }
-        let elevated = launch::admin(items[self.children.selected]);
-        root.child(Self::caption(
-            c,
-            items[self.children.selected].name().unwrap_or_default(),
-            elevated,
-        ))
-    }
-
-    fn satellites(
-        &self,
-        mut root: Div,
-        c: Palette,
-        orbit: ring::SettingsOrbit,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let active = self.page == Page::Children(CategoryId::Settings);
-        let selected = self.settings_selection;
-        root = root.child(super::orbit::settings_arc(c, orbit));
-        for (i, appear) in orbit.progress.into_iter().enumerate() {
-            if appear > 0. {
-                let center = orbit.point(i as f32);
-                let button = self
-                    .child_button(c, i, i == selected, center, active, cx)
-                    .opacity(appear)
-                    .child(glyph(if i == 0 { 2 } else { 5 }, c.accent));
-                root = root.child(button);
-            }
-        }
-        if active || !matches!(self.page, Page::Children(_)) {
-            let name = ring::settings_names()[selected];
-            root = root.child(Self::caption(c, name, false).opacity(orbit.progress[0]));
-        }
-        root
-    }
-
-    fn child_button(
-        &self,
-        c: Palette,
-        i: usize,
-        selected: bool,
-        (x, y): (f32, f32),
-        interactive: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let r = if selected { ring::SELECTED_RADIUS } else { 18. };
-        let button = surface(c, selected)
-            .absolute()
-            .left(px(x - r))
-            .top(px(y - r))
-            .size(px(2. * r))
-            .justify_center()
-            .text_color(rgb(c.ink))
-            .text_sm();
-        if !interactive {
-            return button;
-        }
-        button
-            .cursor_pointer()
-            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                if this.pointer != Some(e.position) {
-                    this.pointer = Some(e.position);
-                    this.children.selected = i;
-
-                    cx.notify();
+        self.pointer = Some(position);
+        self.keyboard_selection = false;
+        match self.page {
+            Page::Ring => self.hot = index,
+            Page::Children(_) => {
+                if let Some(index) = index {
+                    self.children.selected = index;
                 }
-            }))
+            }
+            Page::Search => return,
+        }
+        cx.notify();
+    }
+
+    fn back_button(&self, c: Palette, (x, y): (f32, f32), cx: &mut Context<Self>) -> Div {
+        surface(c, false)
+            .absolute()
+            .left(px(x - 14.))
+            .top(px(y - 14.))
+            .size(px(28.))
+            .justify_center()
+            .cursor_pointer()
+            .hover(move |d| d.border_color(rgb(c.accent)))
+            .child(glyph(10, c.ink))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
+                cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
-                    this.enter(i, cx);
-                    cx.notify();
+                    this.send(Command::Navigate(None));
                 }),
             )
     }
 
-    fn caption(c: Palette, name: &str, elevated: bool) -> Div {
+    fn empty(c: Palette) -> Div {
         surface(c, false)
             .absolute()
-            .left(px(MID - 147.))
-            .top(px(445.))
-            .w(px(294.))
-            .h(px(30.))
+            .left(px(MID - 95.))
+            .top(px(MID + 42.))
+            .w(px(190.))
+            .h(px(58.))
+            .flex_col()
             .justify_center()
-            .px_3()
             .text_color(rgb(c.ink))
             .text_sm()
-            .child(div().min_w_0().truncate().child(name.to_owned()))
-            .when(elevated, |d| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .text_color(rgb(c.accent))
-                        .child(label("adminBadge")),
-                )
-            })
+            .child(label("emptyTitle"))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(c.muted))
+                    .child(label("emptyDetails")),
+            )
     }
 
     fn search(
@@ -446,7 +577,7 @@ impl RingView {
         progress: f32,
         categories: &[Category],
     ) -> Div {
-        let width = 248. + 116. * progress;
+        let width = 248. + 188. * progress;
         let mut chips = div().flex().gap(px(8.));
         for (i, category) in categories.iter().enumerate() {
             chips = chips.child(
@@ -476,7 +607,7 @@ impl RingView {
             .flex()
             .flex_col()
             .items_center()
-            .justify_center()
+            .pt(px(30.))
             .gap_3()
             .child(
                 surface(c, true)
@@ -486,8 +617,8 @@ impl RingView {
                     .gap_3()
                     .text_color(rgb(c.ink))
                     .child(glyph(4, c.accent))
-                    .child(label("searchTitle"))
-                    .child(div().flex_1())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(div().flex_1().min_w_0().child(self.search.input.clone()))
                     .child(
                         div()
                             .text_xs()
@@ -495,57 +626,59 @@ impl RingView {
                             .child(label("backHint")),
                     ),
             )
-            .child(chips.opacity(progress))
+            .child(if self.search.empty() {
+                chips.opacity(progress)
+            } else {
+                self.result_panel(c, cx)
+            })
     }
 }
 
 impl Render for RingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = super::colors(window);
         let snapshot = runtime::snapshot();
-        let motion = match snapshot.config.settings.theme.reduced_motion {
-            ReducedMotion::Reduce => false,
-            ReducedMotion::Allow => true,
-            ReducedMotion::System => self.system_motion,
-        };
+        let glass = runtime::glass_enabled(&snapshot.config.settings.theme);
+        self.sync_glass(glass, window, cx);
+        if self.session == 0 {
+            // The native window is created long before its first activation.
+            return div().track_focus(&self.focus);
+        }
+        let c = super::colors(window, cx);
+        let motion = self.motion(snapshot.config.settings.theme.reduced_motion);
         let now = Instant::now();
-        let elapsed = if motion {
-            (now - self.opened).as_secs_f32()
+        let progress = if motion {
+            self.reveal.progress(now)
+        } else if self.reveal.closing {
+            0.
         } else {
             1.
         };
-        let page_elapsed = if motion {
-            (now - self.changed).as_secs_f32()
-        } else {
-            1.
-        };
+        let elapsed = self
+            .swap
+            .filter(|_| motion)
+            .map_or(1., |start| (now - start).as_secs_f32());
         let dt = if motion {
             (now - self.frame).as_secs_f32()
         } else {
             1.
         };
         self.frame = now;
-        let progress = 1. - (1. - elapsed / 0.18).max(0.).powi(3);
         let searching = self.page == Page::Search;
-        let mix = self.search_transition.advance(searching, dt);
-        let settings = self.page == Page::Children(CategoryId::Settings);
-        let satellites = self.settings_transition.advance(settings, dt);
-        if settings {
-            self.settings_selection = self.children.selected;
+        if searching && self.search.config_changed(&snapshot.config) {
+            self.query_changed(cx);
         }
-        let animating = match self.page {
-            Page::Ring => true,
-            Page::Children(_) => page_elapsed < ring::RELEASE_SECONDS,
-            Page::Search => mix < 1. || progress < 1.,
-        };
-        if motion && window.is_window_active() && animating {
+        let mix = self.search_transition.advance(searching, dt);
+        let sweep = ring::sweep(now - self.opened, motion, mix);
+        if window.is_window_active()
+            && (sweep.is_some() || (motion && (progress < 1. || self.reveal.closing)))
+        {
             window.request_animation_frame();
         }
         let mut root = div()
             .relative()
             .size(px(MID * 2.))
             .track_focus(&self.focus)
-            .opacity(0.55 + 0.45 * progress)
+            .opacity(progress * (2. - progress))
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(
                 MouseButton::Left,
@@ -563,10 +696,27 @@ impl Render for RingView {
             .on_scroll_wheel(cx.listener(|this, e: &gpui::ScrollWheelEvent, _, cx| {
                 let y = e.delta.pixel_delta(px(20.)).y;
                 if y != px(0.) {
-                    this.advance(y < px(0.), true);
+                    if this.page == Page::Search {
+                        this.search.step(y < px(0.), false);
+                    } else {
+                        this.advance(y < px(0.), true);
+                    }
                     cx.notify();
                 }
             }));
+        if mix == 0. {
+            // Keep the same native text client when typing directly from either ring.
+            root = root.child(
+                div()
+                    .absolute()
+                    .left(px(MID))
+                    .top(px(MID))
+                    .size(px(1.))
+                    .overflow_hidden()
+                    .opacity(0.)
+                    .child(self.search.input.clone()),
+            );
+        }
         if mix > 0. {
             root = root.child(
                 self.search(c, cx, mix * progress, &snapshot.config.categories)
@@ -576,86 +726,169 @@ impl Render for RingView {
         if mix == 1. {
             return root;
         }
-        let mut layer = div().absolute().size_full().opacity(1. - mix);
-        let radius = RADIUS * (0.92 + 0.08 * progress) * (1. - 0.19 * mix);
         let categories = &snapshot.config.categories;
-        let parent = match self.page {
-            Page::Children(id) => categories.iter().position(|c| c.id == id),
-            _ => None,
+        let parent = self
+            .ring_category
+            .and_then(|id| categories.iter().find(|cat| cat.id == id));
+        let items: Vec<_> = parent
+            .into_iter()
+            .flat_map(|cat| &cat.items)
+            .filter(launch::visible)
+            .collect();
+        let count = match parent {
+            None => categories.len(),
+            Some(cat) if cat.id == CategoryId::Settings => 2,
+            Some(_) => items.len(),
         };
-        let active = parent.or(self.hot);
-        for (i, pill) in self.pills.iter_mut().enumerate() {
-            pill.advance(active == Some(i), dt);
-        }
-        let sweep = (motion && parent.is_none()).then_some(ring::angle(0) + elapsed * TAU / 12.);
-        let lights = std::array::from_fn(|i| self.pills[i].brightness(i, sweep));
-        layer = layer.child(track(
-            c,
-            radius,
-            lights,
-            self.pills.map(|p| p.expansion),
-            sweep,
-            parent.is_some(),
-        ));
-        if let Some(i) = parent.filter(|_| !settings) {
+        if parent.is_some() {
+            self.children.normalize(count);
             self.shown = Some(snapshot.config.clone());
-            layer = self.subring(layer, c, i, &categories[i], page_elapsed, cx);
-        } else if self.page == Page::Ring {
-            layer = layer.on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                if this.pointer != Some(event.position) {
-                    this.pointer = Some(event.position);
-                    this.hot = ring::direction(event.position.x.into(), event.position.y.into());
-                    cx.notify();
+        }
+        let arrival = ring::arrival(elapsed, 0);
+        let orbit = ring::Orbit {
+            count: count.min(ring::LIMIT),
+            radius: RADIUS
+                * ring::Reveal::scale(progress)
+                * (1. - 0.19 * mix)
+                * (0.78 + 0.22 * arrival),
+            child: parent.is_some(),
+        };
+        let interactive = !searching && !self.reveal.closing;
+        let mut layer = div().absolute().size_full().opacity((1. - mix) * arrival);
+        let hub = (mix == 0. && !searching).then(|| {
+            let pointer = self
+                .pointer
+                .filter(|_| window.is_window_hovered())
+                .map(|p| (p.x.into(), p.y.into()));
+            ring::hub_center(pointer, motion)
+        });
+        let page = self.page;
+        if interactive {
+            layer = layer.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if this.page != page || this.pointer == Some(event.position) {
+                    return;
                 }
+                let index = orbit
+                    .direction(event.position.x.into(), event.position.y.into())
+                    .and_then(|slot| this.children.index(slot, count));
+                this.hover(event.position, index, cx);
             }));
         }
-        let centers = crate::layout::capsule_centers(MID * 2., radius / (MID * 2.));
-        for (i, category) in categories.iter().enumerate() {
-            if category.id == CategoryId::Settings && satellites[0] > 0. {
-                let orbit = ring::SettingsOrbit {
-                    center: centers[i],
-                    progress: satellites,
-                };
-                layer = self.satellites(layer, c, orbit, cx);
+        let centers = orbit.centers();
+        let mut slots = [Slot::default(); ring::LIMIT];
+        let mut buttons = Vec::with_capacity(orbit.count);
+        let previous_reading = self.reading.take();
+        let mut still_caption = None;
+        for slot in 0..orbit.count {
+            let Some(index) = self.children.index(slot, count) else {
+                continue;
+            };
+            let content = match parent {
+                None => Capsule::category(&categories[index], index),
+                Some(cat) if cat.id == CategoryId::Settings => Capsule::settings(index),
+                Some(cat) => Capsule::item(cat, items[index], index, cx),
+            };
+            let active = if orbit.child {
+                self.children.selected == index
+            } else {
+                self.hot == Some(index)
+            };
+            let opacity = if orbit.child {
+                ring::arrival(elapsed, slot)
+            } else {
+                1.
+            };
+            let pill = &mut self.pills[slot];
+            pill.advance(active, dt);
+            let light = pill.brightness(orbit.angle(slot), sweep);
+            let (width, height) = orbit.size(slot, pill.expansion);
+            let (x, y) = centers[slot];
+            slots[slot] = Slot {
+                center: (x, y),
+                size: (width, height),
+                light: light * opacity,
+                guide: pill.expansion * opacity,
+            };
+            if opacity == 0. {
+                continue;
             }
-            let (width, height) = ring::pill_size(i, self.pills[i].expansion);
-            let (x, y) = centers[i];
-            let mut pill = self
-                .pill(c, category, i, lights[i])
+            // Directional preselection and the ambient sweep never start a marquee.
+            let over = window.is_window_hovered()
+                && self.pointer.is_some_and(|p| {
+                    (f32::from(p.x) - x).abs() <= width / 2.
+                        && (f32::from(p.y) - y).abs() <= height / 2.
+                });
+            if interactive && active && (self.keyboard_selection || over) {
+                if motion {
+                    self.reading = Some(
+                        previous_reading
+                            .filter(|(i, _)| *i == index)
+                            .unwrap_or((index, now)),
+                    );
+                } else if content.overflows(window, width) {
+                    still_caption = Some((single_line(content.name), single_line(content.hint)));
+                }
+            }
+            let button = self
+                .pill(c, content, slot, light, glass && !orbit.child, sweep)
                 .absolute()
                 .left(px(x - width / 2.))
                 .top(px(y - height / 2.))
                 .w(px(width))
                 .h(px(height))
-                .opacity(if parent.is_some() && parent != Some(i) {
-                    0.46
-                } else {
-                    1.
-                })
-                .when(self.page != Page::Search, |d| {
+                .opacity(opacity)
+                .when(interactive, |d| {
                     d.on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.send(Command::Navigate(Some(CategoryId::ALL[i])));
+                            if this.page == page {
+                                this.enter(index, cx);
+                            }
                         }),
                     )
+                    .on_mouse_move(cx.listener(
+                        move |this, event: &MouseMoveEvent, _, cx| {
+                            cx.stop_propagation();
+                            if this.page == page {
+                                this.hover(event.position, Some(index), cx);
+                            }
+                        },
+                    ))
                 });
-            if settings && category.id == CategoryId::Settings {
-                // Satellites start behind the pill. Hover only the exposed parts.
-                pill = pill.on_mouse_move(|_, _, cx| cx.stop_propagation());
-            } else if self.page == Page::Ring {
-                pill =
-                    pill.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                        cx.stop_propagation();
-                        if this.pointer != Some(event.position) {
-                            this.pointer = Some(event.position);
-                            this.hot = Some(i);
-                            cx.notify();
-                        }
-                    }));
+            buttons.push(button);
+        }
+        layer = layer
+            .child(track(c, orbit, slots, sweep, hub))
+            .children(buttons);
+        if orbit.child {
+            if let Some(center) = hub.filter(|_| interactive) {
+                layer = layer.child(self.back_button(c, center, cx));
             }
-            layer = layer.child(pill);
+            if count == 0 {
+                layer = layer.child(Self::empty(c));
+            }
+        }
+        if let Some((name, hint)) = still_caption {
+            let width = orbit.caption_width();
+            layer = layer.child(
+                div()
+                    .absolute()
+                    .left(px(MID - width / 2.))
+                    .top(px(ring::CAPTION_TOP))
+                    .w(px(width))
+                    .max_h(px(ring::CAPTION_HEIGHT))
+                    .overflow_hidden()
+                    .bg(rgb(c.surface))
+                    .rounded(px(crate::theme::CARD_RADIUS))
+                    .p(px(6.))
+                    .text_center()
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .text_color(rgb(c.ink))
+                    .child(name)
+                    .child(div().text_xs().text_color(rgb(c.muted)).child(hint)),
+            );
         }
         root.child(layer)
     }

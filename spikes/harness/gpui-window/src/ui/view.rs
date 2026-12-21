@@ -35,6 +35,7 @@ pub struct RingView {
 }
 
 impl RingView {
+    pub fn clear_search(&mut self, _: &mut Context<Self>) {}
     /// Build the view; `commands` is the channel back to the launcher controller.
     pub fn new(cx: &mut Context<Self>, window: &mut Window, commands: Sender<Command>) -> Self {
         cx.observe_window_activation(window, |view, window, _| {
@@ -63,6 +64,11 @@ impl RingView {
             Page::Ring => "Esc / click to close",
             Page::Search | Page::Children(_) => "Esc / Win to return to Ring",
         };
+    }
+
+    /// The diagnostic window measures immediate native hide without product animation.
+    pub fn begin_close(&mut self) -> Option<std::time::Duration> {
+        None
     }
 
     /// Focus handle the window must focus so keyboard events reach the view.

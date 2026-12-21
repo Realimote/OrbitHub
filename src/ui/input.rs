@@ -9,6 +9,7 @@ use std::ops::Range;
 
 pub struct Input {
     pub line: Line,
+    pub launcher: bool,
     pub focus: FocusHandle,
     layout: Option<(ShapedLine, Point<Pixels>)>,
     scroll: Pixels,
@@ -16,6 +17,7 @@ pub struct Input {
 impl Input {
     pub fn new(text: &str, cx: &mut gpui::App) -> Entity<Self> {
         cx.new(|cx| Self {
+            launcher: false,
             focus: cx.focus_handle().tab_stop(true),
             line: Line {
                 text: text.to_owned(),
@@ -40,6 +42,13 @@ impl Input {
             return;
         }
         let shift = k.modifiers.shift;
+        if self.launcher
+            && ((self.line.text.is_empty()
+                && matches!(k.key.as_str(), "left" | "right" | "backspace"))
+                || (k.modifiers.control && shift && k.key == "c"))
+        {
+            return;
+        }
         let l = &mut self.line;
         match (k.modifiers.control, k.key.as_str()) {
             (true, "a") => {
@@ -154,22 +163,23 @@ impl EntityInputHandler for Input {
 
 impl Render for Input {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = super::colors(window);
+        let c = super::settings_colors(window, cx);
         let entity = cx.entity();
         let focus = self.focus.clone();
         div()
-            .h(px(38.))
+            .h(px(34.))
             .w_full()
             .flex_none()
             .px_2()
             .flex()
             .items_center()
-            .bg(rgb(c.background))
+            .bg(super::orbit::tint(c.surface, c.ink, 0.035))
             .rounded(px(crate::theme::CONTROL_RADIUS))
             .border_1()
             .border_color(rgb(c.line))
             .track_focus(&focus)
-            .focus(move |s| s.border_color(rgb(c.accent)))
+            .border_b_2()
+            .focus(move |s| s.bg(rgb(c.surface)).border_color(rgb(c.accent)))
             .cursor_text()
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(
@@ -203,6 +213,28 @@ impl Render for Input {
                                 cx,
                             );
                             let active = focus.is_focused(window);
+                            if entity.read(cx).launcher && entity.read(cx).line.text.is_empty() {
+                                let placeholder = crate::labels::label("searchTitle");
+                                let hint = window.text_system().shape_line(
+                                    placeholder.into(),
+                                    px(14.),
+                                    &[TextRun {
+                                        len: placeholder.len(),
+                                        font: window.text_style().font(),
+                                        color: rgb(c.muted).into(),
+                                        background_color: None,
+                                        underline: None,
+                                        strikethrough: None,
+                                    }],
+                                    None,
+                                );
+                                let _ = hint.paint(
+                                    bounds.origin + point(px(4.), px(0.)),
+                                    bounds.size.height,
+                                    window,
+                                    cx,
+                                );
+                            }
                             let input = entity.read(cx);
                             let text = &input.line;
                             let run = TextRun {

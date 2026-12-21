@@ -57,6 +57,9 @@ mod runtime {
     pub fn triggers() -> (bool, bool) {
         (true, true)
     }
+    pub fn show_on_start() -> bool {
+        false
+    }
     pub fn hotkeys() -> data_logic::config::HotkeySettings {
         Default::default()
     }

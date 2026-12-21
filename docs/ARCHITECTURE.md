@@ -287,7 +287,19 @@ settings UI edit
 | `src/ui/`、`src/theme.rs`、`src/i18n/` | GPUI 星环和设置编辑器、主题与双语文案 |
 | `spikes/harness/` | 回归工具，gpui-window 通过 Rust 的 `#[path]` 复用原生控制器并提供独立诊断视图 |
 
-星环通过 `Command::Navigate(Some(CategoryId))` 进入分类或搜索，`Navigate(None)` 返回或关闭。窗口控制器与 GPUI 使用同一个 `Page` 类型，使热键和窗口内操作遵循同一回退规则。控制器读取系统动画偏好，视图按主题覆盖，再由 `src/ui/orbit.rs` 绘制轨道与图标。仅可见且活跃的动效请求下一帧。设置页通过已有 `Command::Settings` 打开。
+星环通过 `Command::Navigate(Some(CategoryId))` 进入分类或搜索，`Navigate(None)` 返回或关闭。窗口控制器与 GPUI 使用同一个 `Page` 类型，使热键和窗口内操作遵循同一回退规则。控制器在打开星环和设置窗口时传入系统动画偏好，两个视图通过 `theme::motion_enabled` 应用主题覆盖。`src/ui/orbit.rs` 绘制轨道、图标与主环中心点。主环中心点和虚线只提供视觉反馈。副环返回箭头的位置与虚线起点共用 `src/ring.rs` 的中心偏移，点击后发送 `Navigate(None)`。仅可见且活跃的动效请求下一帧。设置页通过已有 `Command::Settings` 打开。
+
+`RingView` 每帧只绘制一组轨道和胶囊。`ring::Orbit` 计算主环或副环的方向、中心和尺寸，胶囊和指向线共用这些坐标。`Children` 将最多八个可见位置映射到启用项序号，设置页的两个固定动作沿用同样的布局。副环切入搜索时保留原环淡出并停止接收胶囊点击。
+
+主轨高光按本次唤起时间计算，进入子环不重置。主动收起时，控制器通过 `RingView::begin_close` 取得剩余时长，异步定时发送 `Command::FinishClose`。仅当前收起请求的时间戳匹配时才隐藏并尝试归还焦点。再次触发会取消待处理的收起。失焦、窗外点击、目标接受启动、打开设置以及关闭动效时不等待动画。窗口探针仍直接隐藏。
+
+主环与副环共用 `caption`。GPUI 根据字体与字形排版后的行宽、图标与键帽之间的可用宽度决定滚动距离。`ring::caption_offset` 提供首尾停顿和往返时间曲线。沿用主环帧时钟，进入搜索或切页清除停留状态。
+
+选择 `monet` 时，星环、设置和输入框共用一个 GPUI 后台任务。每 5 秒通过 `runtime::Wallpaper` 查询当前壁纸。`src/platform/wallpaper.rs` 使用 `SPI_GETDESKWALLPAPER`，仅允许本地固定盘，跳过重解析点和离线文件。路径、写入时间或长度变化才重新解码，文件上限 32 MiB，单边不超过 8192 像素，解码分配预算 96 MiB。`src/monet.rs` 将图像缩放到 112 × 112 以内，用 [material-colors](https://docs.rs/material-colors/0.5.0/material_colors/) 提取种子色并生成两套 Tonal Spot 色板。内存只保留文件标识与色板，配置和日志均不写入图片、路径或像素。选回预设后停止取色。
+
+`src/lens.rs` 参考 [Glassloom 的独立胶囊着色器](https://github.com/cloakyard/glassloom/blob/a384f99c6b18e8be52b0e1b5630870f4fc58bf71/shaders/glass.wgsl)，用胶囊轮廓的距离和法线计算折射。弯曲区域宽度随端部半径变化，沿切线取样内置中性光场与轨道，分别计算边缘反射、暗边、聚光和透明度。中心提高不透明度以保证文字对比度。保留 GPUI 0.2.2，无第三方渲染器补丁。玻璃不读取桌面或壁纸。
+
+`src/ui/glass.rs` 在后台为六个位置各生成 8 档高度的 2 倍分辨率纹理，原始像素合计约 5.2 MiB。每帧选取最接近当前展开高度的纹理，按实际轮廓裁剪，再叠加随主轨高光方向变化的反光和清晰前景。纹理准备期间或绘制失败时使用中性渐变，关闭实验开关后取消等待并释放缓存。`Palette::capsule` 隔离文字、图标、键帽与材质配色。主轨和子项继续使用窗口主题。旧手测参数 `--liquid-glass` 只在本次进程预览，首次成功保存该开关后以配置为准。
 
 Phase 3C 中，星环提交已渲染的配置快照、分类和条目 UUID。启动线程复核当前条目、启用状态与终端默认值，拒绝过期目标。编辑器单独提交测试草稿。Windows 设置使用固定的 `ms-settings:` 系统动作。文件检查、COM 和 Shell 调用在单独的 STA 工作线程完成，同时仅接受一个启动。GPUI 接收结果，按本次唤起编号和页面处理关闭。失败只记录错误类别或系统错误码。
 
@@ -299,7 +311,15 @@ Phase 3C 中，星环提交已渲染的配置快照、分类和条目 UUID。启
 
 配置线程每 150 ms 检查文件元数据，每约 2 秒复核内容哈希以发现保留时间戳的替换。静默 300 ms 后按启动规则校验，仅对有效文件原子更新 last-good。线程通过 TrayControl::ConfigChanged 传递配置快照与恢复状态。托盘发布快照，按需更新 Win 钩子和普通组合，再用 Command::ConfigChanged 通知 GPUI 刷新星环和已打开的设置。钩子回调只用既有触发器副本。配置无效时保留当前快照，不重启钩子。
 
-src/logging.rs 通过 tracing 仅收集本程序事件。独立线程从有界队列写入 stderr 和本地日志，队列满时丢弃新记录。按 UTC 日与 1 MB 分段，启动及轮转时清理，保留最近 7 个日历日且合计不超过 10 MB。实际搜索留待 Phase 3。探针的服务查询、取图和测试按钮仅在探针中使用。
+src/logging.rs 通过 tracing 仅收集本程序事件。独立线程从有界队列写入 stderr 和本地日志，队列满时丢弃新记录。按 UTC 日与 1 MB 分段，启动及轮转时清理，保留最近 7 个日历日且合计不超过 10 MB。搜索只记批次与耗时。
+
+### Phase 3D 搜索与图标
+
+GPUI 的 RingView 在主环、副环和搜索页共用一个 Input。src/ui/view/results.rs 在组合完成后分别调度本地和文件任务。src/search.rs 按查询代次合并，保存手动选择，丢弃旧批次。隐藏窗口、切走页面和变更配置都会让旧结果失效。启动请求仍交给原有工作线程检查。
+
+src/platform/catalog.rs 在 STA 读取开始菜单快捷方式、AppsFolder 和 App Paths，发布内存快照。src/platform/files.rs 串行管理 Everything IPC 和回环地址上的 Listary API。启动、进入搜索设置和手动测试时用固定样例探测已启用服务。查询失败依次降级，有效空结果结束查找。
+
+src/ui/icons.rs 保留 GPUI 图像并在淘汰时释放。src/platform/icons.rs 隔离 Shell STA 与网站下载队列。仅新增网站或手动刷新可进入下载队列，下载前再次检查开关。缓存文件名按源站图标地址的 SHA256 生成。便携模式由 portable.txt 决定，配置线程仅在标准模式同步当前用户的登录启动项。
 
 ---
 

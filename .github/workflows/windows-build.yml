@@ -39,6 +39,21 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --locked -p data-logic -p platform-logic -p provider-logic
       - run: cargo build --locked --release --target x86_64-pc-windows-msvc -p orbit-hub -p gpui-window
+      - name: Build unsigned per-user installer and portable archive
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe") -and -not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+          }
+          python scripts/package-release.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrbitHub-packages-x64
+          path: |
+            target/OrbitHub_*_x64-setup.exe
+            target/OrbitHub_*_x64-portable.zip
+            target/SHA256SUMS.txt
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: OrbitHub-x64

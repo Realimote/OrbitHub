@@ -64,3 +64,25 @@ pub fn show_failure() {
         MessageBoxW(None, &body, w!("Orbit Hub"), MB_ICONERROR);
     }
 }
+
+/// This runs on the configuration worker only. Never adopt another copy's Run entry.
+pub fn autostart(enable: bool) -> std::io::Result<()> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let exe = std::env::current_exe()?;
+    let command = format!("\"{}\"", exe.display());
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+        .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")?;
+    let previous = match key.get_value::<String, _>("OrbitHub") {
+        Ok(value) => Some(value),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    if enable {
+        if previous.as_deref() != Some(&command) {
+            key.set_value("OrbitHub", &command)?;
+        }
+    } else if previous.as_deref() == Some(&command) {
+        key.delete_value("OrbitHub")?;
+    }
+    Ok(())
+}

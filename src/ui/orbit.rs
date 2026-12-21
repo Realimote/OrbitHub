@@ -54,17 +54,25 @@ pub fn capsule(c: Palette, light: f32) -> Div {
         .border_color(tint(c.line, c.accent, light))
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Slot {
+    pub center: (f32, f32),
+    pub size: (f32, f32),
+    pub light: f32,
+    pub guide: f32,
+}
+
 pub fn track(
     c: Palette,
-    radius: f32,
-    lights: [f32; 6],
-    expansion: [f32; 6],
+    orbit: ring::Orbit,
+    slots: [Slot; ring::LIMIT],
     sweep: Option<f32>,
-    children: bool,
+    hub: Option<(f32, f32)>,
 ) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
+            let radius = orbit.radius;
             let pos = |a: f32, r: f32| {
                 bounds.origin + point(px(MID + r * a.cos()), px(MID + r * a.sin()))
             };
@@ -88,16 +96,36 @@ pub fn track(
                 let length = 0.42;
                 arc(window, inner, a - length / 2., length, 3., c.accent, 230);
             }
-            for (i, light) in lights.into_iter().enumerate() {
+            if let Some((x, y)) = hub.filter(|_| !orbit.child) {
+                let disc = |r: f32, color| {
+                    let origin = bounds.origin + point(px(x - r), px(y - r));
+                    fill(Bounds::new(origin, size(px(2. * r), px(2. * r))), color)
+                        .corner_radii(px(r))
+                };
+                window.paint_quad(disc(14., rgba((c.muted << 8) | 0x26)));
+                window.paint_quad(
+                    disc(8.5, rgba((c.surface << 8) | 0xb8))
+                        .border_widths(px(2.))
+                        .border_color(rgba((c.muted << 8) | 0x99)),
+                );
+                window.paint_quad(disc(2.5, rgba((c.ink << 8) | 0xc8)));
+            }
+            let span = if orbit.child {
+                (TAU / orbit.count.max(1) as f32 * 0.90).min(1.74)
+            } else {
+                0.98
+            };
+            for (i, slot) in slots.into_iter().take(orbit.count).enumerate() {
+                let light = slot.light;
                 if light <= 0. {
                     continue;
                 }
-                let a = ring::angle(i);
+                let a = orbit.angle(i);
                 arc(
                     window,
                     radius,
-                    a - 0.49,
-                    0.98,
+                    a - span / 2.,
+                    span,
                     7.,
                     c.accent,
                     (38. * light) as u32,
@@ -105,35 +133,37 @@ pub fn track(
                 arc(
                     window,
                     radius,
-                    a - 0.49,
-                    0.98,
+                    a - span / 2.,
+                    span,
                     2.5,
                     c.accent,
                     (230. * light) as u32,
                 );
-                // Only user focus draws a guide. Leave the centre empty and
-                // taper the dashes towards it, ending before the pill edge.
-                if !children && expansion[i] > 0. {
-                    let end = radius - if i % 3 == 0 { 38. } else { 66. };
+                // The ambient sweep lights the track without drawing a guide.
+                if let Some(center) = hub.filter(|_| slot.guide > 0.) {
+                    let line = ring::guide(center, slot.center, slot.size);
+                    let at = |t| {
+                        let (x, y) = line(t);
+                        bounds.origin + point(px(x), px(y))
+                    };
                     for band in 0..3 {
                         let t = band as f32;
                         let mut dashes = PathBuilder::stroke(px(1. + t * 0.35));
                         for j in 0..4 {
-                            let r = 32. + (end - 32.) * (t * 4. + j as f32) / 12.;
-                            dashes.move_to(pos(a, r));
-                            dashes.line_to(pos(a, r + 2. + t));
+                            let step = t * 4. + j as f32;
+                            dashes.move_to(at(step / 12.));
+                            dashes.line_to(at((step + 0.22 + 0.1 * t) / 12.));
                         }
                         if let Ok(p) = dashes.build() {
                             window.paint_path(
                                 p,
-                                rgba((c.accent << 8) | ((80. + 54. * t) * expansion[i]) as u32),
+                                rgba((c.accent << 8) | ((80. + 54. * t) * slot.guide) as u32),
                             );
                         }
                     }
-                    let dot =
-                        Bounds::new(pos(a, end) - point(px(2.), px(2.)), size(px(4.), px(4.)));
+                    let dot = Bounds::new(at(1.) - point(px(2.), px(2.)), size(px(4.), px(4.)));
                     window.paint_quad(
-                        fill(dot, rgba((c.accent << 8) | (234. * expansion[i]) as u32))
+                        fill(dot, rgba((c.accent << 8) | (234. * slot.guide) as u32))
                             .corner_radii(px(2.)),
                     );
                 }
@@ -142,29 +172,6 @@ pub fn track(
     )
     .absolute()
     .size(px(MID * 2.))
-}
-
-pub fn settings_arc(c: Palette, orbit: ring::SettingsOrbit) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| {
-            let at = |fraction| {
-                let (x, y) = orbit.point(fraction);
-                bounds.origin + point(px(x), px(y))
-            };
-            let mut path = PathBuilder::stroke(px(1.5));
-            path.move_to(at(0.));
-            for i in 1..=48 {
-                path.line_to(at(i as f32 / 48.));
-            }
-            if let Ok(path) = path.build() {
-                window.paint_path(path, rgba((c.accent << 8) | 0x90));
-            }
-        },
-    )
-    .absolute()
-    .size_full()
-    .opacity(orbit.progress[1])
 }
 
 pub fn category_icon(category: &data_logic::config::Category, fallback: usize) -> usize {
@@ -277,6 +284,11 @@ pub fn glyph(index: usize, color: u32) -> impl IntoElement {
                         (10., 5.),
                     ]);
                     line(&[(15., 4.), (16.5, 4.)]);
+                }
+                11 => line(&[(3.5, 10.), (8., 14.5), (16.5, 5.5)]),
+                10 => {
+                    line(&[(16., 10.), (4., 10.)]);
+                    line(&[(10., 4.), (4., 10.), (10., 16.)]);
                 }
                 9 => {
                     line(&[
