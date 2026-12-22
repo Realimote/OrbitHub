@@ -13,6 +13,7 @@ use gpui::{App, AppContext, Global, Task, Window, WindowAppearance};
 struct Monet {
     colors: Option<Colors>,
     loaded: bool,
+    from_engine: bool,
     _worker: Task<()>,
 }
 impl Global for Monet {}
@@ -41,7 +42,11 @@ fn colors(window: &Window, cx: &mut App) -> theme::Palette {
                 if cx
                     .update(|app| {
                         let state = app.global_mut::<Monet>();
-                        if !state.loaded || state.colors != wallpaper.colors {
+                        if !state.loaded
+                            || state.colors != wallpaper.colors
+                            || state.from_engine != wallpaper.from_engine
+                        {
+                            state.from_engine = wallpaper.from_engine;
                             state.loaded = true;
                             state.colors = wallpaper.colors;
                             app.refresh_windows();
@@ -63,6 +68,7 @@ fn colors(window: &Window, cx: &mut App) -> theme::Palette {
         cx.set_global(Monet {
             colors: None,
             loaded: false,
+            from_engine: false,
             _worker: worker,
         });
     }

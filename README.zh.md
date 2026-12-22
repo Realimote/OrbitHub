@@ -1,4 +1,7 @@
-<img src="docs/assets/orbit-hub.svg" width="96" height="96" alt="Orbit Hub 应用图标">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/orbit-hub-dark.svg">
+  <img src="docs/assets/orbit-hub-light.svg" width="96" height="96" alt="Orbit Hub 应用图标">
+</picture>
 
 # Orbit Hub · 环聚
 
@@ -6,7 +9,9 @@
 
 [决策清单](DECISIONS.md) · [运行时架构](docs/ARCHITECTURE.md) · [交互设计](docs/UX.md) · [路线图](docs/ROADMAP.md) · [English README](README.md)
 
-> **Phase 3D 待 Windows 实机验证。** 在星环直接输入可搜索应用、文件和收藏网站。选中网页行才会打开浏览器。已提供每用户安装包和便携包，均为未签名开发版。
+[Realimote/OrbitHub](https://github.com/Realimote/OrbitHub) · [GitHub Actions](https://github.com/Realimote/OrbitHub/actions) · [发布前计划](docs/ROADMAP.md#phase-4--加固)
+
+> **[Phase 4A 已启动](docs/PHASE-4A.md)，待 Windows 实机验证。** 在星环直接输入可搜索应用、文件和收藏网站。选中网页行才会打开浏览器。已提供每用户安装包和便携包，均为未签名开发版。
 
 [四态设计稿](docs/assets/ring-phase3a.svg) · [Windows 原型手测](docs/PHASE-3D-SMOKE.md)
 
@@ -87,7 +92,7 @@ Android、插件系统、AI/网页搜索、剪贴板历史、窗口切换、云�
 
 > 详细文档目前以中文为主；公开前补英文。
 
-## 仓库结构（计划）
+## 仓库结构
 
 ```text
 .
@@ -108,6 +113,7 @@ Android、插件系统、AI/网页搜索、剪贴板历史、窗口切换、云�
 │   ├── assets/
 │   └── diagrams/              # Archify JSON 源 + 生成的 HTML
 ├── docx/                      # 导出的 Word/PDF
+├── scripts/                   # Windows 交叉编译、手测包与发布打包
 ├── spikes/                    # Windows 回归探针
 └── src/                       # Orbit Hub 与 backend/ 纯逻辑
 ```
@@ -117,8 +123,9 @@ Android、插件系统、AI/网页搜索、剪贴板历史、窗口切换、云�
 - **Phase 0 — 设计/文档：** 完成（2026-10-26 审查结案，32 条）。
 - **Phase 1 已结案。** 2026-12-18 维护者确认资源管理器复测通过。[验收与交接表](docs/PHASE-1-CLOSEOUT.md)列出剩余实机项目与延期理由。
 - **Phase 2 补验中。** [配置版回传](docs/PHASE-2-SMOKE.md)记录 10/10 次获焦，连续 100 次、恢复与性能等仍待验证。
-- **Phase 3 — v0.1：** 星环、搜索、provider、设置、终端（List 在 v0.2）。
-- **Phase 4 — 加固：** 性能、可访问性、安装包、便携版。
+- **Phase 3D 已合并。** 下一步按 [Windows 11 24H2 手测清单](docs/PHASE-3D-SMOKE.md)验证搜索、启动和安装。
+- **[Phase 4 发布计划](docs/ROADMAP.md#phase-4--加固)** 分为真机验收、性能测量、交互精修、稳定性回归和发布候选五步。
+- **[v0.2 候选](docs/ROADMAP.md#v02--backlog)** 优先评估 List 布局、局部模糊和带签名的自动更新。
 
 在仓库根目录运行 `cargo test --locked --workspace`。Linux 交叉编译使用 `python3 scripts/build-linux.py`，执行 `python3 scripts/package-smoke.py` 生成便携手测包。见[工具链与命令](docs/DEVELOPMENT.md#8-验证命令)。Windows 11 24H2 仅用于运行和手测。
 

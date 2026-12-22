@@ -54,6 +54,7 @@ pub enum Command {
         reason: &'static str,
     },
     ConfigChanged,
+    SetGameMode(bool),
     Settings,
     /// Exit the process.
     Quit,

@@ -1,42 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"
-     role="img" aria-labelledby="title">
-  <title id="title">Orbit Hub · 环聚</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>O 图形（透明底）</title>
   <defs>
-    <linearGradient id="orbit-front" gradientUnits="userSpaceOnUse" x1="218" y1="34" x2="179" y2="478">
-      <stop stop-color="#15C4D9"/>
-      <stop offset=".52" stop-color="#20A0E7"/>
-      <stop offset="1" stop-color="#1041A4"/>
-    </linearGradient>
-    <linearGradient id="orbit-back" gradientUnits="userSpaceOnUse" x1="207" y1="436" x2="454" y2="248">
-      <stop stop-color="#122E91"/>
-      <stop offset=".54" stop-color="#5351D6"/>
-      <stop offset="1" stop-color="#7338CB"/>
-    </linearGradient>
-    <linearGradient id="hub" gradientUnits="userSpaceOnUse" x1="-65" y1="87" x2="84" y2="-93">
-      <stop stop-color="#063782"/>
-      <stop offset=".57" stop-color="#1559C4"/>
-      <stop offset="1" stop-color="#238FE3"/>
-    </linearGradient>
-    <linearGradient id="satellite" x1=".3" y1="0" x2=".7" y2="1">
-      <stop stop-color="#1CD4DD"/>
-      <stop offset="1" stop-color="#0AA6D6"/>
+    <!-- 胶囊：深海军蓝 → 深蓝 → 亮蓝，沿胶囊方向（左下 → 右上） -->
+    <linearGradient id="capsule" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0A1A54"/>
+      <stop offset="0.55" stop-color="#163FA6"/>
+      <stop offset="1" stop-color="#4585F5"/>
     </linearGradient>
   </defs>
-  <path fill="url(#orbit-back)" d="
-    M34 256 A222 222 0 0 0 478 256 A222 222 0 0 0 464.95 181
-    Q460 167 449 178 C433 198 426.65 225 424.51 265
-    A168.75 168.75 0 0 1 87.25 256 Z"/>
-  <path fill="url(#orbit-front)" d="
-    M256 478 A222 222 0 0 1 256 34 A222 222 0 0 1 331 47.05
-    Q345 52 334 63 C314 79 287 85.35 247 87.49
-    A168.75 168.75 0 0 0 87.25 256 C87.25 379 201 455 336 463.08
-    A222 222 0 0 1 256 478 Z"/>
-  <circle cx="392" cy="120" r="49" fill="url(#satellite)"/>
-  <g transform="translate(256 256) scale(1.15)">
-    <path fill="none" stroke="url(#hub)" stroke-width="25.875" stroke-linejoin="round"
-          d="M0 -104 L92 -52 V52 L0 104 L-92 52 V-52 Z"/>
-    <path fill="url(#hub)" d="
-      M0 -133 C14.375 -15.8125 10.0625 -15.8125 94 0 C10.0625 15.8125 14.375 15.8125 0 133
-      C-14.375 15.8125 -10.0625 15.8125 -94 0 C-10.0625 -15.8125 -14.375 -15.8125 0 -133 Z"/>
+
+  <!-- 字母 O：3 根倾斜 30° 的胶囊。端点落在同一个右倾 15° 的椭圆上（长半轴 280、短半轴 200） -->
+  <g transform="rotate(-30 512 512)" fill="url(#capsule)">
+    <rect x="367" y="264" width="412" height="120" rx="60"/>
+    <rect x="222" y="452" width="580" height="120" rx="60"/>
+    <rect x="245" y="640" width="412" height="120" rx="60"/>
   </g>
 </svg>

@@ -703,6 +703,10 @@ pub struct TakeoverSettings {
     pub win_tap: bool,
     /// Take over Win+S.
     pub win_s: bool,
+    /// Suspend shortcuts for detected full-screen games.
+    pub game_mode: bool,
+    /// Additional full-screen process paths. Never used as launch targets.
+    pub game_executables: Vec<String>,
     /// Unknown fields preserved for round-trip.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
@@ -713,6 +717,8 @@ impl Default for TakeoverSettings {
         Self {
             win_tap: true,
             win_s: true,
+            game_mode: false,
+            game_executables: Vec::new(),
             unknown: Map::new(),
         }
     }

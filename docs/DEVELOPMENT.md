@@ -1,6 +1,6 @@
 # 项目开发流程
 
-> 2026-12-21 进入 [Phase 3D 搜索与交付](PHASE-3D-SMOKE.md)。[Phase 2 回传记录与补验](PHASE-2-SMOKE.md)继续独立跟踪。
+> 2026-12-22 进入 [Phase 4A 真机验收](PHASE-4A.md)。[Phase 2 回传记录与补验](PHASE-2-SMOKE.md)继续独立跟踪。
 > 本文是 Orbit Hub 的日常开发手册。产品决策以 [`../DECISIONS.md`](../DECISIONS.md) 为准。
 
 ---
@@ -22,7 +22,7 @@
 - **Phase 1a — Linux spike 准备：完成（2026-11-22）。** `spikes/` 工作区三个纯逻辑 crate + 217 hermetic 单测，现已迁入根工作区。
 - **开发方式（A-004，2026-11-22 修订）：全部开发在 Linux**，用 `cargo-xwin` 交叉编译 / CI `windows-latest` 出 Windows 包；Windows 11 24H2 只作运行时/手测靶机（零工具链）。
 - **Phase 1b 已结案。** 选定 Rust + GPUI（A-007）。维护者已确认资源管理器只打开一次并显示结果。
-- **Phase 3D 待真机验证。** 产品已接入应用索引、搜索输入与结果、文件服务、网站图标、设置和打包。继续复测 [3C 外观与启动](PHASE-3C-SMOKE.md)，并在同一候选版本执行 Phase 4 原生行为和性能矩阵。
+- **Phase 3D 功能开发收尾，Phase 4A 已启动。** 产品已接入应用索引、搜索输入与结果、文件服务、网站图标、设置和打包。继续复测 [3C 外观与启动](PHASE-3C-SMOKE.md)，并在同一候选版本执行 Phase 4 原生行为和性能矩阵。
 
 ---
 
@@ -56,7 +56,7 @@
 
 ### Phase 4 — 加固与发布
 
-在同一候选版本上完成[完整手测矩阵与性能测量](TESTING.md#5-windows-手测矩阵)，覆盖崩溃恢复、诊断、键盘可达、焦点、对比度及减少动效。同步文档、截图、README，按[发布清单](RELEASE.md#6-发布前检查)交付 v0.1.0。
+按 [4A–4E 执行计划](ROADMAP.md#phase-4--加固)推进。先从 [3D 手测表](PHASE-3D-SMOKE.md)记录基线，每个问题附构建标识、复现步骤、预期、实测和修复后结果。用同一候选构建完成[完整手测矩阵与性能测量](TESTING.md#5-windows-手测矩阵)，按[发布清单](RELEASE.md#6-发布前检查)交付 v0.1.0。
 
 ### v0.2（不在 v1）
 
@@ -95,9 +95,10 @@
 - 不 force-push `main`；不 `reset --hard` / `clean -fdx` 未经确认。
 - 版本：SemVer；`CHANGELOG.md` 用 Keep a Changelog；tag `v0.x.y`。
 - v1 前不收外部 PR；维护者仍走分支 + 自审。
+
 ### 推送到 GitHub
 
-从仓库根目录执行。先确认 `origin` 指向预期的 GitHub 仓库，当前位于工作分支。若在 main 上，请先用 `git switch -c feat/phase2-scaffold` 创建分支。已有工作分支可继续使用。
+仓库为 [Realimote/OrbitHub](https://github.com/Realimote/OrbitHub)。从仓库根目录检查远程地址与当前分支。
 
 ```bash
 git remote -v
@@ -107,23 +108,26 @@ git status --short --untracked-files=all
 git diff --check
 ```
 
-按 [§8](#8-验证命令)检查构建。以下暂存范围用于 Phase 2 首次迁移，包含旧路径的删除、根工作区的 Cargo.lock、正式源码、探针与文档。先核对文件清单，排除无关改动、密钥、手测日志和构建产物。后续改动按实际范围选择路径。
+SSH 地址为 `git@github.com:Realimote/OrbitHub.git`，HTTPS 地址为 `https://github.com/Realimote/OrbitHub.git`。旧克隆若仍指向改名前的仓库，可按当前认证方式执行 `git remote set-url origin git@github.com:Realimote/OrbitHub.git` 或 `git remote set-url origin https://github.com/Realimote/OrbitHub.git`。已有工作分支可继续使用。
+
+以下以从 `main` 新建路线图整理分支为例。按 [§8](#8-验证命令)验证改动，按实际范围调整暂存路径，检查差异并排除密钥、日志和构建产物。
 
 ```bash
-git add -A -- .github/workflows/windows-build.yml AGENTS.md CHANGELOG.md DECISIONS.md README.md README.zh.md Cargo.toml Cargo.lock build.rs docs scripts spikes src
+git switch -c docs/phase4-roadmap
+git add -- README.md README.zh.md CHANGELOG.md AGENTS.md docs/ROADMAP.md docs/DEVELOPMENT.md
 git diff --cached --check
 git diff --cached --stat
 git diff --cached
 ```
 
-确认暂存内容后提交并推送当前工作分支。若远端存在同名分支且拒绝推送，先检查分叉提交，避免强制覆盖。
+核对后提交并推送当前分支。若远端已有同名分支且拒绝推送，先检查分叉提交，避免强制覆盖。
 
 ```bash
-git commit -m "feat(app): start the Phase 2 GPUI scaffold and record Phase 1b results"
+git commit -m "docs: outline Phase 4 acceptance and v0.2 priorities"
 git push -u origin HEAD
 ```
 
-在 GitHub 创建目标为 `main` 的维护者 PR，检查差异与 Actions 结果后合并。[windows-build](../.github/workflows/windows-build.yml) 在 PR、推送 main、推送 v* 标签或手动触发时运行。仅推送普通功能分支不会自动运行。当前工作流上传两个 EXE，详见[发布计划](RELEASE.md#5-ci-发布)。本次开发版无需打标签。
+在 [GitHub](https://github.com/Realimote/OrbitHub/compare) 创建目标为 `main` 的维护者 PR。检查差异和 [Windows 构建](https://github.com/Realimote/OrbitHub/actions/workflows/windows-build.yml) 后合并。PR、推送 `main`、推送 `v*` 标签或手动触发会运行工作流。单独推送普通功能分支不会触发。工作流定义了应用、回归探针和安装包三组产物，详见[发布计划](RELEASE.md#5-ci-发布)。开发版无需打标签。
 
 
 ---
@@ -225,6 +229,8 @@ git diff --check
 ```
 
 NSIS 3.11 生成的安装包为 5,482,991 字节，低于 30 MB 目标。安装包和便携包校验通过，另用 Python zipfile 与 hashlib 逐项核对手测包的 SHA256SUMS.txt。三份程序与构建输出逐字节相同，程序 SHA256 为 `9a7c05c7fd06becf5e354747c6e254a156878bf73696c3640f6e34f2b8955715`。Windows CI、真机安装和行为、工作集与延迟均待验证。
+
+2026-12-22 复跑上述两组命令。340 项测试、格式、两端 Clippy、Windows x64 交叉编译、手测包与 NSIS 3.11 打包、校验及差异检查均通过。上游依赖的兼容性提示仍在。安装包 5,485,898 字节。三个包内程序逐字节一致，SHA256 为 `b8bc19658d316b667ea8555e3a0061489f4359f339e821a8046d41d23377d09d`。程序和安装包均包含新版 ICO 的 11 份图像数据。此次不能验证 Windows 原生交互和性能，重点复测见[本轮修复清单](PHASE-3D-SMOKE.md#本轮修复复测)。
 
 需要单独回归旧探针时再运行以下命令，三步使用同一 CARGO_TARGET_DIR。
 

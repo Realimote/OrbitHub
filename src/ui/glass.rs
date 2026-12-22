@@ -12,10 +12,10 @@ use gpui::{
 use image::{Frame, Rgba, RgbaImage};
 use std::sync::Arc;
 
-pub fn prepare() -> Arc<RenderImage> {
-    let frames = (0..lens::FRAME_COUNT)
+pub fn prepare(layout: lens::Layout) -> Arc<RenderImage> {
+    let frames = (0..layout.frames())
         .map(|index| {
-            let lens = Lens::new(index);
+            let lens = Lens::new(layout, index);
             let (w, h) = lens.dimensions();
             let pixels = RgbaImage::from_fn(w, h, |x, y| Rgba(lens.pixel(x, y)));
             Frame::new(pixels)
@@ -53,17 +53,24 @@ pub fn capsule(
             });
             if !painted {
                 // Also covers the first frames while the texture is being prepared.
+                let translucent = |color| gpui::Rgba {
+                    a: 103. / 255.,
+                    ..color
+                };
                 let fallback = linear_gradient(
                     158.,
-                    linear_color_stop(tint(c.surface, GLINT, light), 0.),
-                    linear_color_stop(tint(c.background, c.surface, 0.12 + 0.35 * light), 1.),
+                    linear_color_stop(translucent(tint(c.surface, GLINT, light)), 0.),
+                    linear_color_stop(
+                        translucent(tint(c.background, c.surface, 0.12 + 0.35 * light)),
+                        1.,
+                    ),
                 );
                 window.paint_quad(fill(bounds, fallback).corner_radii(px(r)));
             }
             // Keep coverage independent of the sweep. Two soft, moving
             // glints follow the real outline, including between cached heights.
             let phase = local_angle.map_or(-0.55, f32::sin);
-            let shine = |amount: f32| rgba((GLINT << 8) | (amount * 255.) as u32);
+            let shine = |amount: f32| rgba((GLINT << 8) | (amount * 127.) as u32);
             for upper in [true, false] {
                 let at = |x: f32, y: f32| {
                     let (x, y) = if upper { (x, y) } else { (w - x, h - y) };
@@ -122,7 +129,7 @@ pub fn capsule(
         .items_center()
         .rounded_full()
         .border_1()
-        .border_color(rgba((GLINT << 8) | (58. + 82. * light) as u32))
+        .border_color(rgba((GLINT << 8) | (29. + 41. * light) as u32))
         .shadow(vec![
             shadow(0x27, 6., 13., -3.),
             shadow(0x16, 1., 3., 0.),

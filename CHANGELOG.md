@@ -9,6 +9,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Game mode with a persistent tray toggle, automatic fullscreen detection and a saved list of game executables.
+- App selection from the local index and Monet colors from local Wallpaper Engine previews.
+- Matching Liquid Glass on both rings with capsule opacity reduced by half.
+
+- Interactive ring and subrings, shortcut editing, launch actions, long-label scrolling, Monet wallpaper colors and experimental Liquid Glass.
+- Grouped search with pinyin initials, Everything IPC, Listary, File Explorer fallback and cached site icons.
+- Unsigned NSIS installer, portable ZIP, SHA256 checksums and a [Windows acceptance checklist](docs/PHASE-3D-SMOKE.md).
+
 - Phase 2 Rust + GPUI application with a static ring, read-only settings,
   bilingual catalogs, theme tokens, startup configuration, tray and single-instance routing.
 - [Phase 1b closeout](docs/PHASE-1-CLOSEOUT.md) and [portable smoke test](docs/PHASE-2-SMOKE.md).
@@ -23,7 +31,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `docs/diagrams/orbit-hub-state.html` — interactive ring/search state machine diagram.
 - `docs/diagrams/` — Archify JSON sources + generated interactive HTML for both diagrams.
 - `docs/assets/` — diagram previews used by the READMEs.
-- Orbit Hub app icon in [SVG](docs/assets/orbit-hub.svg) and [Windows ICO](docs/assets/orbit-hub.ico) formats, with 11 transparent ICO sizes from 16 to 256 px.
+- Orbit Hub app icon in [SVG](docs/assets/orbit-hub.svg) and [Windows ICO](docs/assets/orbit-hub.ico) formats, with 11 dark-background ICO sizes from 16 to 256 px.
 - `docx/` — reserved directory for exported Word/PDF documents.
 - Root Cargo workspace with the three pure logic crates in `src/backend/` and regression tools in `spikes/harness/`.
 - `spikes/harness/gpui-window/` — GPUI window, Win and Win+S routing, tray,
@@ -31,6 +39,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Linux workspace checks and native Windows builds for OrbitHub and gpui-window.
 
 ### Changed
+
+- Updated the About link and maintainer instructions for [Realimote/OrbitHub](https://github.com/Realimote/OrbitHub).
+- Documented [Phase 4 acceptance criteria](docs/ROADMAP.md#phase-4--加固) and provisional v0.2 priorities.
 
 - 2026-10-26 design review: closed DI-01..DI-27 and added N1..N5
   (DI-28..DI-32); decisions amended in `DECISIONS.md`.

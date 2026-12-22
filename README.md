@@ -1,4 +1,7 @@
-<img src="docs/assets/orbit-hub.svg" width="96" height="96" alt="Orbit Hub icon">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/orbit-hub-dark.svg">
+  <img src="docs/assets/orbit-hub-light.svg" width="96" height="96" alt="Orbit Hub icon">
+</picture>
 
 # Orbit Hub (环聚)
 
@@ -6,7 +9,9 @@
 
 [Design decisions](DECISIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [UX](docs/UX.md) · [Roadmap](docs/ROADMAP.md) · [中文 README](README.zh.md)
 
-> **Phase 3D is ready for Windows testing.** Search apps, files and saved sites from the ring. The web action requires an explicit selection. Per-user and portable builds are unsigned development artifacts. Windows 11 verification is pending.
+[Realimote/OrbitHub](https://github.com/Realimote/OrbitHub) · [GitHub Actions](https://github.com/Realimote/OrbitHub/actions) · [Release plan](docs/ROADMAP.md#phase-4--加固)
+
+> **[Phase 4A](docs/PHASE-4A.md) is underway.** Search apps, files and saved sites from the ring. The web action requires an explicit selection. Per-user and portable builds are unsigned development artifacts. Windows 11 verification is pending.
 
 [Four prototype states](docs/assets/ring-phase3a.svg) · [Windows smoke test](docs/PHASE-3D-SMOKE.md)
 
@@ -87,7 +92,7 @@ The frontend never calls Win32 directly. All Windows work lives behind typed Rus
 
 > Detailed docs are currently Chinese-first. English translations will follow before the public launch.
 
-## Repository layout (planned)
+## Repository layout
 
 ```text
 .
@@ -108,6 +113,7 @@ The frontend never calls Win32 directly. All Windows work lives behind typed Rus
 │   ├── assets/
 │   └── diagrams/              # Archify JSON sources + generated HTML
 ├── docx/                      # exported Word/PDF documents
+├── scripts/                   # Windows cross-builds, smoke and release packaging
 ├── spikes/                    # Windows regression probes
 └── src/                       # Orbit Hub and pure logic in backend/
 ```
@@ -117,8 +123,9 @@ The frontend never calls Win32 directly. All Windows work lives behind typed Rus
 - **Phase 0 — design/docs:** complete (2026-10-26 review closed, 32 issues).
 - **Phase 1 closed on 2026-12-18.** The maintainer confirmed that Explorer opened once with results. The [handoff](docs/PHASE-1-CLOSEOUT.md) tracks remaining checks and reasons for deferral.
 - **Phase 2 verification continues.** The [config build](docs/PHASE-2-SMOKE.md) acquired focus 10/10 times. The 100-trigger run, recovery and performance checks remain open.
-- **Phase 3 — v0.1:** ring, search, providers, settings, terminal (List in v0.2).
-- **Phase 4 — hardening:** performance, accessibility, installer, portable build.
+- **Phase 3D has merged.** Next, verify search, launch and packaging with the [Windows 11 24H2 checklist](docs/PHASE-3D-SMOKE.md).
+- **[Phase 4](docs/ROADMAP.md#phase-4--加固)** covers native acceptance, performance measurement, UI refinement, recovery testing and release candidate validation.
+- **[v0.2 candidates](docs/ROADMAP.md#v02--backlog)** include the List layout, local backdrop blur and signed updates. Priorities are provisional.
 
 Run `cargo test --locked --workspace` at the repository root. On Linux, use `python3 scripts/build-linux.py` and then `python3 scripts/package-smoke.py` for the portable smoke build. See the [toolchain and commands](docs/DEVELOPMENT.md#8-验证命令). Windows 11 24H2 is the manual runtime target.
 

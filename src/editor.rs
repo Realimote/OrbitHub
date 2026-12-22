@@ -236,12 +236,14 @@ impl Change {
     }
 }
 
-/// Only the four v1 combinations and the two fixed switches belong to this form.
+/// Edit bindings and their full-screen policy as a single draft.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hotkeys {
     pub bindings: [Option<String>; 4],
     pub win: bool,
     pub search: bool,
+    pub game_mode: bool,
+    pub games: Vec<String>,
 }
 
 impl Hotkeys {
@@ -251,6 +253,8 @@ impl Hotkeys {
                 .map(|a| a.binding(&settings.hotkeys).0.map(str::to_owned)),
             win: settings.takeover.win_tap,
             search: settings.takeover.win_s,
+            game_mode: settings.takeover.game_mode,
+            games: settings.takeover.game_executables.clone(),
         }
     }
 
@@ -268,6 +272,12 @@ impl Hotkeys {
         ] = self.bindings.clone();
         config.settings.takeover.win_tap = self.win;
         config.settings.takeover.win_s = self.search;
+        config.settings.takeover.game_mode = self.game_mode;
+        config
+            .settings
+            .takeover
+            .game_executables
+            .clone_from(&self.games);
         Ok(())
     }
 }
@@ -489,6 +499,9 @@ mod tests {
         let old = Hotkeys::read(&cfg.settings);
         let mut updated = old.clone();
         updated.win = false;
+        assert!(!old.game_mode && old.games.is_empty());
+        updated.game_mode = true;
+        updated.games.push(r"D:\Games\游戏.exe".into());
         updated.bindings[1] = Some("Alt+Space".into());
         updated.apply(&mut cfg, Some(&old)).unwrap();
         assert!(config::validate(&cfg, &ValidationContext::empty())
@@ -504,6 +517,18 @@ mod tests {
         assert_eq!(cfg.settings.hotkeys.unknown["other"], 42);
         assert!(!cfg.settings.takeover.win_tap);
         assert!(cfg.settings.takeover.win_s);
+        let saved: Config = serde_json::from_value(serde_json::to_value(&cfg).unwrap()).unwrap();
+        assert_eq!(Hotkeys::read(&saved.settings), updated);
+        cfg.settings
+            .takeover
+            .game_executables
+            .push("game.exe".into());
+        assert!(!config::validate(&cfg, &ValidationContext::empty()).is_valid());
+        assert!(matches!(
+            old.apply(&mut cfg, Some(&updated)),
+            Err(EditError::Conflict)
+        ));
+        cfg = saved;
         old.apply(&mut cfg, Some(&updated)).unwrap();
         assert_eq!(Hotkeys::read(&cfg.settings), old);
     }

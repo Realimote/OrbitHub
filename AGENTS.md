@@ -25,10 +25,11 @@ If a task conflicts with a locked decision, **stop and ask**; do not silently re
 ## 2. Project snapshot
 
 - Product: **Orbit Hub (环聚)**, a Windows 11 launcher with a radial ring and a KRunner-style list.
-- Status: Phase 1b closed on 2026-12-18. Phase 2 scaffold in progress. Track outstanding native checks in [the handoff](docs/PHASE-1-CLOSEOUT.md).
+- Repository: [Realimote/OrbitHub](https://github.com/Realimote/OrbitHub).
+- Status: Phase 3D merged. Windows 11 24H2 acceptance and the [Phase 4 plan](docs/ROADMAP.md#phase-4--加固) are next.
 - Target: Windows 11 23H2+ (24H2 / 25H2 tested), x64.
 - Stack (A-007 locked, supersedes A-001): one non-elevated Rust binary using GPUI 0.2.2 and typed in-process Rust commands and events. Backend uses `windows`, serde, tokio, notify, reqwest and tracing.
-- Packaging (planned): NSIS per-user + portable ZIP, unsigned, SHA256, updater in v0.2.
+- Development packaging: NSIS per-user + portable ZIP, unsigned, SHA256, updater in v0.2.
 - License: MIT. **No external PRs before v0.1.0.**
 
 The root Cargo workspace builds `orbit-hub` and keeps regression probes under `spikes/harness/`. Verify build commands against Cargo.toml. **Development is Linux-only (A-004, 2026-11-22):** build the Windows exe via `cargo-xwin` cross-compilation or CI `windows-latest`; Windows 11 24H2 is a runtime/manual-test target with no toolchain. A Linux/VM build is never Windows behavior verification.
@@ -94,6 +95,8 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo xwin clippy --target x86_64-pc-windows-msvc --workspace --all-targets --all-features --locked -- -D warnings
 python3 scripts/build-linux.py
 python3 scripts/package-smoke.py
+# With Python 3.11+ and NSIS 3
+python3 scripts/package-release.py
 ```
 
 For probe regressions, build with `python3 spikes/harness/gpui-window/build-linux.py` and `cargo xwin build --release --target x86_64-pc-windows-msvc -p provider-icon`. CI builds OrbitHub and gpui-window for Windows.
@@ -218,11 +221,11 @@ A task is done only when:
 
 ## 11. Current phase and next steps
 
-Phase 2 is in progress under A-007. Use the [Phase 1b handoff](docs/PHASE-1-CLOSEOUT.md) and [Phase 2 smoke test](docs/PHASE-2-SMOKE.md).
+Follow the [Phase 4 checklist](docs/ROADMAP.md#phase-4--加固) under A-007. Keep v0.2 candidates in the backlog until v0.1.0 ships.
 
-1. Verify the product process on 24H2. Measure focus return separately from 100 consecutive hotkey acquisitions.
-2. Complete configuration reload, typed change events, hotkey handling and local rolling logs. Verify Windows CI.
-3. Track provider, icon, settings editor and real input checks with their Phase 3 features. Keep probe evidence separate from product results.
+1. Run the [Phase 3D smoke test](docs/PHASE-3D-SMOKE.md) on 24H2. Include [remaining Phase 2 checks](docs/PHASE-2-SMOKE.md) and [Phase 3C visuals](docs/PHASE-3C-SMOKE.md). Measure focus return separately from 100 consecutive hotkey acquisitions.
+2. Record performance, accessibility, recovery and installation results against the same candidate. Keep [probe evidence](docs/PHASE-1-CLOSEOUT.md) separate from product results.
+3. Check Windows CI artifacts and the [release checklist](docs/RELEASE.md#6-发布前检查) before marking v0.1.0 ready.
 
 Prioritize hook and window behavior before visual polish. Shared observations can support several criteria. Keep separate decisions and daily logs with recordings for each spike. Retain the 3/3/2-day timeboxes, the Q-009 P0/P1 gate and the full release candidate matrix. Mark unverified native behavior pending until tested on real hardware.
 

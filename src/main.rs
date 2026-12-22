@@ -49,7 +49,7 @@ mod wallpaper;
 #[cfg(windows)]
 mod runtime {
     use super::*;
-    pub use catalog::{refresh as refresh_catalog, snapshot as catalog};
+    pub use catalog::{refresh as refresh_catalog, rescan, snapshot as catalog};
     use data_logic::config::{Config, ConfigPaths, HotkeySettings};
     pub fn icon_dir() -> Option<PathBuf> {
         LOCAL.get().map(|p| p.join("icons"))
@@ -105,6 +105,33 @@ mod runtime {
     static STARTUP_ERROR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     pub fn startup_error() -> bool {
         STARTUP_ERROR.load(std::sync::atomic::Ordering::Acquire)
+    }
+    pub async fn browse_game() -> Option<String> {
+        let (tx, rx) = flume::bounded(1);
+        std::thread::Builder::new()
+            .name("orbit-game-picker".into())
+            .spawn(move || {
+                let path = platform::policy::pick_game(Default::default())
+                    .and_then(|s| String::from_utf16(&s).ok());
+                let _ = tx.send(path);
+            })
+            .ok()?;
+        rx.recv_async().await.ok()?
+    }
+
+    pub async fn set_game_mode(enabled: bool) -> bool {
+        use config::Preference::GameMode;
+        edit(config::EditRequest::Set {
+            expected: Some(GameMode(!enabled)),
+            value: GameMode(enabled),
+        })
+        .await
+        .is_ok()
+    }
+
+    pub fn game_settings() -> (bool, Vec<String>) {
+        let t = &snapshot().config.settings.takeover;
+        (t.game_mode, t.game_executables.clone())
     }
     pub fn triggers() -> (bool, bool) {
         let t = &snapshot().config.settings.takeover;
@@ -210,7 +237,7 @@ mod runtime {
                             .map(|next| Some((next, false))),
                         config::EditRequest::Hotkeys { expected, value } => watch
                             .update(&paths, &current, expected.is_none(), |next| {
-                                value.apply(next, expected.as_ref())
+                                value.apply(next, expected.as_deref())
                             })
                             .map(|next| Some((next, false))),
                         config::EditRequest::Reload => {

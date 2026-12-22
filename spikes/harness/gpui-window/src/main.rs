@@ -54,6 +54,16 @@ fn main() {
 mod runtime {
     pub const PROBE: bool = true;
     pub const CLASS: &str = "OrbitHubGpuiSpikeTray";
+    // The probe handles its session-only toggle directly on the tray thread.
+    pub async fn set_game_mode(_: bool) -> bool {
+        false
+    }
+    pub fn game_settings() -> (bool, Vec<String>) {
+        (
+            std::env::args_os().skip(1).any(|arg| arg == "--game-mode"),
+            vec![],
+        )
+    }
     pub fn triggers() -> (bool, bool) {
         (true, true)
     }
