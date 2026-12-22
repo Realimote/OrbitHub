@@ -87,6 +87,8 @@ Orbit Hub 是一个 Windows 11 启动器，核心约束：
 | `platform::hotkey` | 裸 Win/Win+S 分类、组合键放行、Start mask、安全模式、session lock | 回调只入队；独立线程；可一键停用 |
 | `platform::launch` | `ShellExecuteEx`、`runas`、`wt.exe`/conhost、`ms-settings:`、默认浏览器、UWP | 不拼 shell 字符串；每次 UAC；失败 toast |
 | `platform::shell` | Start Menu/UWP/App Paths 扫描、文件选择器、Shell 图标 | COM 调用集中在平台层 |
+| `platform::tray::menu` | 打开时按外观设置绘制原生菜单项 | 保留命令、勾选和键盘导航，高对比度下使用系统绘制 |
+| `bookmarks` | 响应网站选择器请求，在后台读取本地书签 | 不访问历史、网络或浏览器进程，仅读取选择器所需的名称和网址 |
 | `catalog` | 应用索引、去重、watcher、排除 uninstall | 内存索引；图标懒加载 |
 | `search` | 查询编排、provider、排序、取消、结果上限 | 本地/文件不同防抖；不合并 provider |
 | `config` | 读取/校验/迁移/原子写/热重载/备份 | 失败保留 last good；`schemaVersion` |
@@ -297,9 +299,9 @@ settings UI edit
 
 选择 `monet` 时，星环、设置和输入框共用一个 GPUI 后台任务。每 5 秒通过 `runtime::Wallpaper` 查询当前壁纸。`src/platform/wallpaper.rs` 在当前会话里查找已运行的 wallpaper32.exe 或 wallpaper64.exe。读取其安装目录的 config.json（上限 16 MiB），按用户和上次选择的显示器解析 [selectedwallpapers](https://steamcommunity.com/app/431960/discussions/2/3270186971434794978/)。尝试本地图片或项目目录内的预览图，project.json 限 1 MiB。只读取静态图或首帧，不启动第三方进程、不执行壁纸项目。找不到可用图像时回退到 `SPI_GETDESKWALLPAPER`。所有来源仅允许本地固定盘，跳过重解析点和离线文件。路径、写入时间或长度变化才重新解码，文件上限 32 MiB，单边不超过 8192 像素，解码分配预算 96 MiB。`src/monet.rs` 将图像缩放到 112 × 112 以内，用 [material-colors](https://docs.rs/material-colors/0.5.0/material_colors/) 提取种子色并生成两套 Tonal Spot 色板。内存只保留选择路径、文件标识与色板，配置和日志均不写入图片、路径或像素。选回预设后停止取色。
 
-`src/lens.rs` 参考 [Glassloom 的独立胶囊着色器](https://github.com/cloakyard/glassloom/blob/a384f99c6b18e8be52b0e1b5630870f4fc58bf71/shaders/glass.wgsl)，用胶囊轮廓的距离和法线计算折射。弯曲区域宽度随端部半径变化，沿切线取样内置中性光场与轨道，分别计算边缘反射、暗边、聚光和透明度。保留中心与边缘的相对明暗，纹理 alpha 在饱和截断后减半，正文区中心为 103/255。保留 GPUI 0.2.2，无第三方渲染器补丁。玻璃不读取桌面或壁纸。
+`src/lens.rs` 参考 [Glassloom 的独立胶囊着色器](https://github.com/cloakyard/glassloom/blob/a384f99c6b18e8be52b0e1b5630870f4fc58bf71/shaders/glass.wgsl)，用胶囊轮廓的距离和法线计算折射。弯曲区域宽度随端部半径变化，沿切线取样内置中性光场与轨道，分别计算边缘反射、暗边、聚光和透明度。保留中心与边缘的相对明暗，玻璃层在前版 alpha 基础上乘以 0.75 后取整，正文区中心由 103/255 降至 77/255。保留 GPUI 0.2.2，无第三方渲染器补丁。玻璃不读取桌面或壁纸。
 
-`src/ui/glass.rs` 在后台按当前主副环的可见项数、角度与宽度生成 8 档高度、2 倍分辨率纹理。只缓存当前布局，原始像素少于 8 MiB。每帧选取最接近当前展开高度的纹理，按实际轮廓裁剪，再叠加随主轨高光方向变化的反光和清晰前景。纹理准备期间或绘制失败时使用中性渐变，关闭实验开关后取消等待并释放缓存。`Palette::capsule` 隔离文字、图标、键帽与材质配色。轨道继续使用窗口主题。旧手测参数 `--liquid-glass` 只在本次进程预览，首次成功保存该开关后以配置为准。
+`src/ui/glass.rs` 在后台按当前主副环的可见项数、角度与宽度生成 8 档高度、2 倍分辨率纹理。星环只缓存当前布局，原始像素少于 8 MiB。中心点、返回、搜索和空状态另用一组固定尺寸纹理，主副环切换时复用。结果与提示面板按圆角矩形计算折射并保留文字底色。每帧选取最接近当前展开高度的纹理，按实际轮廓裁剪，再叠加随主轨高光方向变化的反光和清晰前景。纹理准备期间或绘制失败时使用中性渐变，关闭实验开关后取消等待并释放缓存。`Palette::capsule` 隔离文字、图标、键帽与材质配色。轨道继续使用窗口主题。旧手测参数 `--liquid-glass` 只在本次进程预览，首次成功保存该开关后以配置为准。
 
 Phase 3C 中，星环提交已渲染的配置快照、分类和条目 UUID。启动线程复核当前条目、启用状态与终端默认值，拒绝过期目标。编辑器单独提交测试草稿。Windows 设置使用固定的 `ms-settings:` 系统动作。文件检查、COM 和 Shell 调用在单独的 STA 工作线程完成，同时仅接受一个启动。GPUI 接收结果，按本次唤起编号和页面处理关闭。失败只记录错误类别或系统错误码。
 
@@ -314,6 +316,10 @@ Phase 3C 中，星环提交已渲染的配置快照、分类和条目 UUID。启
 src/logging.rs 通过 tracing 仅收集本程序事件。独立线程从有界队列写入 stderr 和本地日志，队列满时丢弃新记录。按 UTC 日与 1 MB 分段，启动及轮转时清理，保留最近 7 个日历日且合计不超过 10 MB。搜索只记批次与耗时。
 
 ### Phase 3D 搜索与图标
+
+网站选择器提供两种独立来源。选择 Firefox HTML 时，`runtime::browse_bookmarks` 在独立线程打开文件对话框并解析用户指定的 UTF-8 文件，最大 32 MiB。`html5gum` 只提取锚点的标题与网址，解码 HTML 实体，不运行脚本、不加载资源、不读取 Firefox 数据库。两种来源复用网址校验、去重及草稿流程。
+
+选择浏览器配置时扫描本机四种 Chromium 浏览器的 `Default` 与 `Profile N` 目录。每个 `Bookmarks` 文件上限 32 MiB，无法读取、超限或损坏时跳过该文件。递归解析文件夹，用启动层校验网址并去重。候选列表只保留在选择器内，选中后用新 UUID 创建普通网站草稿，复用编辑器保存路径。
 
 应用选择器复用目录线程的只读快照。手动刷新通过 `runtime::rescan` 请求完整扫描，目录线程合并请求，发布新快照后通知等待者。排序去重在后台执行。编辑器通过现有条目保存命令提交选中的应用。
 

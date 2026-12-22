@@ -163,7 +163,9 @@ impl EntityInputHandler for Input {
 
 impl Render for Input {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let c = super::settings_colors(window, cx);
+        let glass = self.launcher
+            && crate::runtime::glass_enabled(&crate::runtime::snapshot().config.settings.theme);
+        let c = super::settings_colors(window, cx).capsule(glass);
         let entity = cx.entity();
         let focus = self.focus.clone();
         div()
@@ -173,13 +175,19 @@ impl Render for Input {
             .px_2()
             .flex()
             .items_center()
-            .bg(super::orbit::tint(c.surface, c.ink, 0.035))
+            .bg(if glass {
+                rgba((c.surface << 8) | 0x62)
+            } else {
+                super::orbit::tint(c.surface, c.ink, 0.035)
+            })
             .rounded(px(crate::theme::CONTROL_RADIUS))
             .border_1()
-            .border_color(rgb(c.line))
+            .border_color(if glass { rgba(0xFFFFFF55) } else { rgb(c.line) })
             .track_focus(&focus)
             .border_b_2()
-            .focus(move |s| s.bg(rgb(c.surface)).border_color(rgb(c.accent)))
+            .focus(move |s| {
+                (if glass { s } else { s.bg(rgb(c.surface)) }).border_color(rgb(c.accent))
+            })
             .cursor_text()
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(

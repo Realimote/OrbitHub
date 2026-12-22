@@ -31,8 +31,51 @@ impl Layout {
     }
 }
 
+// Scale only material coverage. Glyphs and text are composed independently.
+pub const fn coverage(previous: u8) -> u8 {
+    ((previous as u16 * 3 + 2) / 4) as u8
+}
+
+#[derive(Clone, Copy)]
+pub enum Control {
+    Hub,
+    Chip,
+    Search,
+    Empty,
+    Results,
+}
+impl Control {
+    pub const ALL: [Self; 5] = [
+        Self::Hub,
+        Self::Chip,
+        Self::Search,
+        Self::Empty,
+        Self::Results,
+    ];
+    pub fn lens(self) -> Lens {
+        let (w, h) = match self {
+            Self::Hub => (28., 28.),
+            Self::Chip => (38., 38.),
+            Self::Search => (436., 54.),
+            Self::Empty => (190., 58.),
+            Self::Results => (436., 180.),
+        };
+        Lens {
+            half_width: w / 2.,
+            half_height: h / 2.,
+            radius: if matches!(self, Self::Results) {
+                12.
+            } else {
+                h / 2.
+            },
+            center: (0., 0.),
+        }
+    }
+}
+
 pub struct Lens {
     half_width: f32,
+    half_height: f32,
     radius: f32,
     center: (f32, f32),
 }
@@ -45,6 +88,7 @@ impl Lens {
         let (sin, cos) = layout.orbit().angle(slot).sin_cos();
         Self {
             half_width: w / 2.,
+            half_height: h / 2.,
             radius: h / 2.,
             center: (ring::RADIUS * cos, ring::RADIUS * sin),
         }
@@ -53,20 +97,22 @@ impl Lens {
     pub fn dimensions(&self) -> (u32, u32) {
         (
             (2. * self.half_width * SCALE) as u32,
-            (2. * self.radius * SCALE) as u32,
+            (2. * self.half_height * SCALE) as u32,
         )
     }
 
     pub fn pixel(&self, column: u32, row: u32) -> [u8; 4] {
         let x = (column as f32 + 0.5) / SCALE - self.half_width;
-        let y = (row as f32 + 0.5) / SCALE - self.radius;
-        // Distance and normal from the closest point on the capsule's spine.
+        let y = (row as f32 + 0.5) / SCALE - self.half_height;
+        // Distance to the inner rectangle, which reduces to a line for a pill.
+        let vertical = self.half_height - self.radius;
+        let dy = y - y.clamp(-vertical, vertical);
         let spine = self.half_width - self.radius;
         let dx = x - x.clamp(-spine, spine);
-        let length = (dx * dx + y * y).sqrt();
+        let length = (dx * dx + dy * dy).sqrt();
         let depth = (self.radius - length).max(0.);
         let nx = dx / length.max(0.001);
-        let ny = y / length.max(0.001);
+        let ny = dy / length.max(0.001);
 
         // Glassloom's standalone capsule model: normalize the shoulder by
         // the end-cap radius. The light field here belongs to Orbit Hub.
@@ -79,8 +125,12 @@ impl Lens {
             let d = (ox * ox + oy * oy).sqrt() - ring::RADIUS;
             // Pair the neutral orbit with its inner highlight. The local
             // gradient stays smooth across the flat reading area.
-            let sky = 0.5 - 0.5 * y / self.radius;
-            let arc = band(d, 1.6) - 0.7 * band(d + ring::SWEEP_INSET, 2.2);
+            let sky = 0.5 - 0.5 * y / self.half_height;
+            let arc = if vertical > 0. {
+                0.
+            } else {
+                band(d, 1.6) - 0.7 * band(d + ring::SWEEP_INSET, 2.2)
+            };
             212. + 32. * sky + (5. + 108. * shoulder) * arc
         };
         // Narrow and diffuse reflections of the same bent ray. The short
@@ -95,9 +145,9 @@ impl Lens {
         let caustic = band(depth - 4.6, 2.6) * (0.5 + 0.5 * ny);
         let gray = (field - 71. * shoulder - 90. * side + 150. * crest + 45. * halo + 45. * caustic)
             .round() as u8;
-        // Clamp before halving straight alpha, including saturated highlights.
+        // Clamp the original lens before scaling its straight alpha.
         let alpha = (206. - 142. * shoulder + 155. * crest + 30. * caustic).round() as u8;
-        [gray, gray, gray, alpha / 2]
+        [gray, gray, gray, coverage(alpha / 2)]
     }
 }
 
@@ -161,7 +211,21 @@ mod tests {
     }
 
     #[test]
-    fn neutral_lens_halves_opacity_and_refracts_the_local_track() {
+    fn controls_share_ring_coverage_and_keep_foreground_separate() {
+        for alpha in 0..=127 {
+            assert!((coverage(alpha) as f32 - alpha as f32 * 0.75).abs() <= 0.5);
+        }
+        for control in Control::ALL {
+            let lens = control.lens();
+            let (w, h) = lens.dimensions();
+            assert!(w >= h);
+            assert_eq!(lens.pixel(w / 2, h / 2)[3], 77);
+            assert_ne!(lens.pixel(w / 2, 1), lens.pixel(w / 2, h / 2));
+        }
+    }
+
+    #[test]
+    fn neutral_lens_scales_opacity_and_refracts_the_local_track() {
         for layout in layouts() {
             for index in 0..layout.frames() {
                 let lens = Lens::new(layout, index);
@@ -169,12 +233,12 @@ mod tests {
                 for y in 0..h {
                     let [r, g, b, a] = lens.pixel(w / 2, y);
                     assert_eq!([r, r], [g, b]);
-                    assert!(a <= 127);
+                    assert!(a <= 95);
                     if y == 5 {
                         assert!(a < 95);
                     }
                     if y == h / 2 {
-                        assert_eq!(a, 103);
+                        assert_eq!(a, 77);
                     }
                 }
             }

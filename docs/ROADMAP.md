@@ -1,6 +1,6 @@
 # 路线图
 
-> 决策以 [`../DECISIONS.md`](../DECISIONS.md) 为准。当前从 [Phase 4A](#phase-4--加固) 开始，先验证已合并的 3D，再准备 v0.1.0。
+> 决策以 [`../DECISIONS.md`](../DECISIONS.md) 为准。Phase 3D 开发已结束。[Phase 4A](PHASE-4A.md) 使用 v0.2.0-alpha 进行真机验收，首版范围不变。
 
 ## 总览
 
@@ -9,7 +9,7 @@
 | Phase 0 | 产品/架构/交互设计、决策清单、两张图 | ✅ 完成（2026-10-25）；审查修订（2026-10-26） |
 | Phase 1 | 技术 spike：1a Linux 准备 → 1b-0 栈决策 → 1b 钩子、透明窗、provider 与图标 | [已结案并交接](PHASE-1-CLOSEOUT.md)（2026-12-18） |
 | Phase 2 | Rust + GPUI 脚手架、CI、配置、i18n、托盘 | 补验中 |
-| Phase 3 | v0.1 功能（六胶囊、搜索、设置、终端） | [3D 功能开发收尾，实机验收转入 4A](PHASE-3D-SMOKE.md) |
+| Phase 3 | v0.1 功能（六胶囊、搜索、设置、终端） | [3D 功能开发已结束，实机验收转入 4A](PHASE-3D-SMOKE.md) |
 | Phase 4 | 真机验收、性能、交互、稳定性、发布 | [4A 验收已启动](PHASE-4A.md) · [4A–4E 执行计划](#phase-4--加固) |
 | v0.2 | List 布局、局部模糊、更新、拖拽等 | [候选优先级](#v02--backlog) |
 | Android | 独立仓库/技术栈 | 未来 |
@@ -31,14 +31,7 @@
 
 ### 1a. Linux spike 准备（已完成）
 
-在 `spikes/` Cargo 工作区抽出平台无关纯逻辑 + hermetic Linux 单测，降低 1b 真机时间盒风险。这三个 crate 已于 Phase 2 迁入 `src/backend/`。
-
-- `core/platform-logic/`：钩子按键分类状态机、`session.lock`/clean-exit/安全模式判定、`CommandLineBuilder`（argv 转义 + cmd 元字符）。
-- `core/data-logic/`：配置类型/校验/迁移/round-trip（按 `DATA-MODEL.md`）、搜索排序/matchTier/去重/拼音首字母层（按 `SEARCH.md`）。
-- `core/provider-logic/`：Everything IPC 报文封装、Listary 请求/响应类型 + URL、Explorer `search-ms:` URL、探测缓存/退避。传输走 trait + mock，测试不联网。
-- `harness/{win-hook,tauri-window,provider-icon}/`：三个 1b spike 最小骨架 + README + log 模板。
-
-约束：core crate 不依赖 Windows API；`cargo test` 在 Linux 全绿；hermetic；`thiserror`；不在用户/OS 输入上 `unwrap`；fmt/clippy 干净。1b 结案后把 core 纯逻辑提升进 `src/`（platform-logic→`platform/`+`state/`+`launch/`；data-logic→`config/`+`search/`；provider-logic→`search/providers`），harness 可丢弃。
+三个纯逻辑 crate 已迁入 [src/backend/](../src/backend/)，分别覆盖钩子与启动、配置与排序、文件服务协议。Linux 单测使用模拟传输。保留 [gpui-window](../spikes/harness/gpui-window/) 回归钩子与窗口，[provider-icon](../spikes/harness/provider-icon/) 回归文件服务与图标。探针结论见 [Phase 1 交接](PHASE-1-CLOSEOUT.md)。
 
 **1a 退出：** 三个 core crate 单测覆盖判据并通过、fmt/clippy 干净、harness 骨架就位。完成 1a 不解除 1b 真机门槛。
 
@@ -134,7 +127,7 @@
 
 ## Phase 4 — 加固
 
-**当前起点** · [3D 已合并](https://github.com/Realimote/OrbitHub/pull/4)，Windows 11 24H2 x64 产品验收仍待完成。先处理影响启动、焦点、数据和恢复的 P0 问题。4D 中发现的阻塞问题随时提前处理。下列复选框按实测结果勾选。
+**当前起点** · [Phase 3D 收尾](https://github.com/Realimote/OrbitHub/pull/5)后进入 Phase 4A，Windows 11 24H2 x64 产品验收仍待完成。先处理影响启动、焦点、数据和恢复的 P0 问题。4D 中发现的阻塞问题随时提前处理。下列复选框按实测结果勾选。
 
 ### 4A · Windows 真机验收（P0）
 

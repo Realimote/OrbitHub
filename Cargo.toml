@@ -39,7 +39,7 @@ windows = { version = "0.61", features = [
 
 [package]
 name = "orbit-hub"
-version = "0.1.0-dev"
+version = "0.2.0-alpha"
 edition.workspace = true
 license.workspace = true
 publish = false
@@ -62,6 +62,7 @@ platform-logic = { path = "src/backend/platform-logic" }
 provider-logic = { path = "src/backend/provider-logic" }
 serde_json.workspace = true
 thiserror.workspace = true
+html5gum = { version = "0.7", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 sha2 = "0.10"

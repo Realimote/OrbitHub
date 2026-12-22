@@ -53,6 +53,9 @@ fn main() {
 #[cfg(windows)]
 mod runtime {
     pub const PROBE: bool = true;
+    pub fn tray_colors() -> Option<[u32; 3]> {
+        None
+    }
     pub const CLASS: &str = "OrbitHubGpuiSpikeTray";
     // The probe handles its session-only toggle directly on the tray thread.
     pub async fn set_game_mode(_: bool) -> bool {

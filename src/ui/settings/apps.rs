@@ -1,40 +1,103 @@
 //! Browse the catalog without launching anything or touching the config.
 use super::{button, card, label, runtime, Form, Palette, Save, Settings};
-use crate::{search, ui::input::Input};
+use crate::{bookmarks, search, ui::input::Input};
+use data_logic::config::{CategoryId, Item};
 use gpui::{div, prelude::*, px, rgb, Div, Entity, Task, Window};
 
 const PAGE: usize = 8;
+#[derive(Clone)]
+enum Choice {
+    App(search::App),
+    Site(bookmarks::Bookmark),
+}
+impl Choice {
+    fn fields(&self) -> (&str, &str) {
+        match self {
+            Self::App(app) => (&app.name, &app.launch),
+            Self::Site(site) => (&site.name, &site.url),
+        }
+    }
+    fn draft(&self) -> Option<Item> {
+        match self {
+            Self::App(app) => Some(app.draft()),
+            Self::Site(site) => site.draft(),
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Source {
+    Apps,
+    Profiles,
+    Html,
+}
+
 pub(super) struct Picker {
+    pub(super) source: Source,
     query: Entity<Input>,
-    apps: Vec<search::App>,
+    choices: Vec<Choice>,
     page: usize,
     scanning: Option<Task<()>>,
 }
 
 impl Settings {
-    fn scan_apps(&mut self, refresh: bool, cx: &mut Context<Self>) {
+    fn scan_choices(&mut self, refresh: bool, cx: &mut Context<Self>) {
         let Some(picker) = &mut self.picker else {
             return;
         };
         let exclude = runtime::snapshot().config.settings.search.exclude_uninstall;
+        let source = picker.source;
         picker.scanning = Some(cx.spawn(async move |view, cx| {
-            let current = runtime::catalog();
-            let apps = if refresh || current.is_empty() {
-                runtime::rescan().await
-            } else {
-                Some(current)
+            let choices = match source {
+                Source::Html => runtime::browse_bookmarks()
+                    .await
+                    .map(|sites| sites.map(|sites| sites.into_iter().map(Choice::Site).collect()))
+                    .map_err(|err| match err {
+                        bookmarks::ImportError::TooLarge => "htmlTooLarge",
+                        bookmarks::ImportError::Format => "htmlFormat",
+                        bookmarks::ImportError::Read(_) => "htmlReadError",
+                    }),
+                Source::Profiles => Ok(Some(
+                    cx.background_spawn(async {
+                        bookmarks::scan().into_iter().map(Choice::Site).collect()
+                    })
+                    .await,
+                )),
+                Source::Apps => {
+                    let current = runtime::catalog();
+                    let apps = if refresh || current.is_empty() {
+                        runtime::rescan().await
+                    } else {
+                        Some(current)
+                    };
+                    cx.background_spawn(async move {
+                        apps.map(|apps| {
+                            search::choices(&apps, exclude)
+                                .into_iter()
+                                .map(Choice::App)
+                                .collect()
+                        })
+                    })
+                    .await
+                    .map(Some)
+                    .ok_or("scanFailed")
+                }
             };
-            let choices = cx
-                .background_spawn(async move { apps.map(|apps| search::choices(&apps, exclude)) })
-                .await;
             let _ = view.update(cx, |this, cx| {
                 if let Some(picker) = &mut this.picker {
                     picker.scanning = None;
-                    if let Some(apps) = choices {
-                        picker.apps = apps;
-                        picker.page = 0;
-                    } else {
-                        this.save = Save::Feedback("scanFailed");
+                    match choices {
+                        Ok(Some(choices)) => {
+                            picker.choices = choices;
+                            picker.page = 0;
+                        }
+                        Ok(None) if picker.choices.is_empty() => this.picker = None,
+                        Ok(None) => {}
+                        Err(key) => {
+                            this.save = Save::Feedback(key);
+                            if source == Source::Html {
+                                this.picker = None;
+                            }
+                        }
                     }
                     cx.notify();
                 }
@@ -43,7 +106,7 @@ impl Settings {
         cx.notify();
     }
 
-    pub(super) fn open_picker(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_picker(&mut self, source: Source, w: &mut Window, cx: &mut Context<Self>) {
         let query = Input::new("", cx);
         w.focus(&query.read(cx).focus);
         cx.observe(&query, |this, _, cx| {
@@ -55,25 +118,28 @@ impl Settings {
         .detach();
         self.picker = Some(Picker {
             query,
-            apps: vec![],
+            source,
+            choices: vec![],
             page: 0,
             scanning: None,
         });
         self.save = Save::Idle;
-        self.scan_apps(false, cx);
+        self.scan_choices(false, cx);
     }
 }
 
 impl Picker {
     pub(super) fn render(&self, c: Palette, cx: &mut Context<Settings>) -> Div {
+        let sites = self.source != Source::Apps;
         let query = self.query.read(cx).line.text.trim().to_lowercase();
         let matches: Vec<_> = self
-            .apps
+            .choices
             .iter()
-            .filter(|app| {
+            .filter(|choice| {
+                let (name, target) = choice.fields();
                 query.is_empty()
-                    || app.name.to_lowercase().contains(&query)
-                    || app.launch.to_lowercase().contains(&query)
+                    || name.to_lowercase().contains(&query)
+                    || target.to_lowercase().contains(&query)
             })
             .collect();
         let pages = matches.len().div_ceil(PAGE).max(1);
@@ -89,16 +155,23 @@ impl Picker {
                 })),
         );
         if self.scanning.is_some() {
-            controls = controls.child(label("scanning"));
+            controls = controls.child(label(if sites {
+                "readingBookmarks"
+            } else {
+                "scanning"
+            }));
         } else {
-            controls = controls.child(
-                button("refreshIndex", false, c)
-                    .child(label("refreshIndex"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.save = Save::Idle;
-                        this.scan_apps(true, cx);
-                    })),
-            );
+            let refresh = match self.source {
+                Source::Apps => "refreshIndex",
+                Source::Profiles => "refreshBookmarks",
+                Source::Html => "pickHtml",
+            };
+            controls = controls.child(button(refresh, false, c).child(label(refresh)).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.save = Save::Idle;
+                    this.scan_choices(true, cx);
+                }),
+            ));
         }
         if pages > 1 {
             controls = controls.child(
@@ -125,14 +198,24 @@ impl Picker {
                 );
             }
         }
-        let mut list = card(c, "filterApps")
-            .child(self.query.clone())
-            .child(controls);
-        if matches.is_empty() && self.scanning.is_none() {
-            return list.child(label("noApps"));
+        let mut list = card(
+            c,
+            if sites {
+                "filterBookmarks"
+            } else {
+                "filterApps"
+            },
+        )
+        .child(self.query.clone())
+        .child(controls);
+        if self.source == Source::Html && self.choices.is_empty() && self.scanning.is_none() {
+            return list.child(label("htmlEmpty"));
         }
-        for (i, app) in matches.into_iter().skip(page * PAGE).take(PAGE).enumerate() {
-            let app = app.clone();
+        if matches.is_empty() && self.scanning.is_none() {
+            return list.child(label(if sites { "noBookmarks" } else { "noApps" }));
+        }
+        for (i, choice) in matches.into_iter().skip(page * PAGE).take(PAGE).enumerate() {
+            let choice = choice.clone();
             let mut row = div()
                 .flex()
                 .items_center()
@@ -140,24 +223,35 @@ impl Picker {
                 .border_t_1()
                 .border_color(rgb(c.line))
                 .pt_2();
-            let icon = (!app.packaged)
-                .then(|| crate::icons::Key::Shell(app.launch.clone()))
-                .and_then(|key| crate::ui::icons::lookup(key, cx))
-                .map(crate::ui::icons::element)
-                .unwrap_or_else(|| super::glyph(2, c.accent).into_any_element());
+            let (name, target) = choice.fields();
+            let category = if sites {
+                CategoryId::Websites
+            } else {
+                CategoryId::Applications
+            };
+            let icon = match &choice {
+                Choice::App(a) if !a.packaged => {
+                    crate::ui::icons::lookup(crate::icons::Key::Shell(a.launch.clone()), cx)
+                }
+                _ => None,
+            }
+            .map(crate::ui::icons::element)
+            .unwrap_or_else(|| {
+                super::glyph(if sites { 1 } else { 2 }, c.accent).into_any_element()
+            });
             row = row
                 .child(div().size(px(22.)).flex_none().child(icon))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child(div().truncate().child(app.name.clone()))
+                        .child(div().truncate().child(name.to_owned()))
                         .child(
                             div()
                                 .truncate()
                                 .text_xs()
                                 .text_color(rgb(c.muted))
-                                .child(app.launch.clone()),
+                                .child(target.to_owned()),
                         ),
                 )
                 .child(
@@ -165,13 +259,10 @@ impl Picker {
                         .child(label("chooseApp"))
                         .on_click(cx.listener(move |this, _, w, cx| {
                             let base = runtime::snapshot().config.clone();
-                            if let Some(cat) = base
-                                .categories
-                                .iter()
-                                .find(|cat| cat.id == data_logic::config::CategoryId::Applications)
+                            if let Some(cat) = base.categories.iter().find(|cat| cat.id == category)
                             {
                                 this.form =
-                                    Some(Form::open(base.clone(), cat, Some(app.draft()), w, cx));
+                                    Some(Form::open(base.clone(), cat, choice.draft(), w, cx));
                                 this.picker = None;
                                 this.save = Save::Idle;
                                 cx.notify();

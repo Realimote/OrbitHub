@@ -7,11 +7,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0-alpha] — Phase 4A preview
+
+Phase 3D development is complete. Windows 11 24H2 acceptance remains open.
+
 ### Added
 
 - Game mode with a persistent tray toggle, automatic fullscreen detection and a saved list of game executables.
 - App selection from the local index and Monet colors from local Wallpaper Engine previews.
-- Matching Liquid Glass on both rings with capsule opacity reduced by half.
+- Separate website pickers for Firefox HTML exports and local Edge, Chrome, Brave and Vivaldi profiles. The local picker explicitly excludes Firefox.
+- The compact tray menu follows the app theme, with rounded highlights and a small corner preference for Windows 11. Liquid Glass now covers center controls and search, with 25% lower material opacity than the previous build.
 
 - Interactive ring and subrings, shortcut editing, launch actions, long-label scrolling, Monet wallpaper colors and experimental Liquid Glass.
 - Grouped search with pinyin initials, Everything IPC, Listary, File Explorer fallback and cached site icons.
@@ -32,7 +37,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `docs/diagrams/` — Archify JSON sources + generated interactive HTML for both diagrams.
 - `docs/assets/` — diagram previews used by the READMEs.
 - Orbit Hub app icon in [SVG](docs/assets/orbit-hub.svg) and [Windows ICO](docs/assets/orbit-hub.ico) formats, with 11 dark-background ICO sizes from 16 to 256 px.
-- `docx/` — reserved directory for exported Word/PDF documents.
 - Root Cargo workspace with the three pure logic crates in `src/backend/` and regression tools in `spikes/harness/`.
 - `spikes/harness/gpui-window/` — GPUI window, Win and Win+S routing, tray,
   Alt+Space fallback, focus diagnostics and optional fullscreen game mode.
@@ -61,8 +65,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   callback p50/p95 against the soft targets in Q-005.
 - Search: `Ctrl+Shift+C` copies the result path; `Ctrl+C` stays native.
 - 2026-11-22 repo tidy: relocated the two generated diagram HTML files from the
-  repo root into `docs/diagrams/` (content unchanged); Q-008 amended. The empty
-  `docx/` placeholder is kept. Review-issue count corrected to 32 (27 + N1..N5).
+  repo root into `docs/diagrams/` (content unchanged).
+- Consolidated current decisions under their original IDs and removed the unused Word/PDF placeholder directory.
 - 2026-11-22 roadmap: Phase 1 split into 1a (Linux spike prep in `spikes/`,
   platform-independent pure logic + hermetic tests) and 1b (Windows 11 24H2
   spikes, 3/3/2-day timebox). Q-009 execution refinement; the scaffold gate and

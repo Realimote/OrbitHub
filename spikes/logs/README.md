@@ -1,7 +1,7 @@
 # Spike logs (Q-009)
 
 One log page per spike day. Copy the relevant harness `LOG-TEMPLATE.md` here as
-`<harness>-YYYY-MM-DD.md` (e.g. `win-hook-2026-11-25.md`).
+`<harness>-YYYY-MM-DD.md`. For separate hook results use the [hook template](../harness/gpui-window/HOOK-LOG-TEMPLATE.md) and keep the `win-hook-YYYY-MM-DD.md` naming convention.
 
 For joint runs, record the build ID, environment, measurements and recording
 once. In each other spike's daily page, cite that page and the relevant rows or

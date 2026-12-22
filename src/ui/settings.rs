@@ -478,6 +478,14 @@ impl Render for Settings {
                 Save::Failed => "saveFailed",
                 Save::Feedback(key) => key,
                 _ if state.recovered => "recovered",
+                _ if self
+                    .picker
+                    .as_ref()
+                    .is_some_and(|p| p.source == apps::Source::Html) =>
+                {
+                    "htmlHelp"
+                }
+                _ if self.picker.is_some() && self.section == Section::Websites => "bookmarkHelp",
                 _ if self.picker.is_some() => "pickerHelp",
                 _ if editing => "draftHelp",
                 _ if self.section == Section::Hotkeys => "comboHelp",
@@ -816,12 +824,22 @@ impl Settings {
                     }))
                 })),
         );
-        if self.section == Section::Applications {
+        let sources: &[(&str, apps::Source)] = match self.section {
+            Section::Applications => &[("pickApp", apps::Source::Apps)],
+            Section::Websites => &[
+                ("pickBookmark", apps::Source::Profiles),
+                ("pickHtml", apps::Source::Html),
+            ],
+            _ => &[],
+        };
+        for &(pick, source) in sources {
             list = list.child(
-                button("pickApp", false, c)
-                    .child(label("pickApp"))
+                button(pick, false, c)
+                    .child(label(pick))
                     .when(!locked, |d| {
-                        d.on_click(cx.listener(|this, _, w, cx| this.open_picker(w, cx)))
+                        d.on_click(
+                            cx.listener(move |this, _, w, cx| this.open_picker(source, w, cx)),
+                        )
                     }),
             );
         }

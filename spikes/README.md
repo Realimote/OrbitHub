@@ -28,8 +28,7 @@ Follow the [two-round checklist](../docs/DEVELOPMENT.md#15-phase-1-检查清单)
 First, test GPUI and the Win hook together using the existing launcher.
 Then test GPUI windows, provider
 states and icons together. Use the [build instructions](../docs/DEVELOPMENT.md#8-验证命令)
-to prepare the current probes on Linux. The [provider console](harness/provider-icon/README.md) can test local services independently. The standalone `win-hook` and
-`tauri-window` binaries are stubs.
+to prepare the current probes on Linux. The [provider console](harness/provider-icon/README.md) can test local services independently. The GPUI harness covers both hooks and windows. Keep separate hook records using the [hook log template](harness/gpui-window/HOOK-LOG-TEMPLATE.md).
 
 Keep the 3/3/2-day timeboxes and separate decisions. Reference shared
 measurements in the [daily logs](logs/README.md).

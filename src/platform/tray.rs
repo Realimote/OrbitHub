@@ -6,6 +6,7 @@
 //!
 //! **Implemented, pending real-Windows verification** (A-004).
 
+mod menu;
 use super::{
     hook::Refresh,
     policy::{self, Policy},
@@ -42,9 +43,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     DispatchMessageW, GetMessageW, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassW,
     RegisterWindowMessageW, SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage,
-    IDI_APPLICATION, MF_CHECKED, MF_STRING, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP,
-    WM_COMMAND, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    IDI_APPLICATION, MF_CHECKED, MF_STRING, MSGF_MENU, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+    TPM_RETURNCMD, WM_APP, WM_COMMAND, WM_DESTROY, WM_ENTERIDLE, WM_HOTKEY, WM_LBUTTONUP, WM_NULL,
+    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use super::command::{Command, TriggerKind};
@@ -525,8 +526,8 @@ unsafe fn show_menu(hwnd: HWND) {
         entries.push((MENU_CLEAR_GAMES, format!("Clear custom games ({count})")));
     }
     entries.push((MENU_QUIT, label("quit").to_owned()));
-    let appended = entries.into_iter().try_for_each(|(id, text)| {
-        let title = windows::core::HSTRING::from(text);
+    let appended = entries.iter().try_for_each(|&(id, ref text)| {
+        let title = windows::core::HSTRING::from(text.as_str());
         let flags = if id == MENU_GAME && enabled {
             MF_STRING | MF_CHECKED
         } else {
@@ -546,6 +547,9 @@ unsafe fn show_menu(hwnd: HWND) {
         let _ = unsafe { DestroyMenu(menu) };
         return;
     };
+    let scale = interop::monitor_scale_factor(interop::monitor_from_point(cursor_x, cursor_y))
+        .unwrap_or(1.);
+    let _style = menu::apply(hwnd, menu, entries, scale);
     // Foregrounding before TrackPopupMenu lets the menu dismiss on outside click;
     // the posted WM_NULL afterwards is the documented companion workaround.
     // SAFETY: our own window.
@@ -657,6 +661,16 @@ unsafe extern "system" fn tray_window_proc(
         return LRESULT(0);
     }
     match message {
+        WM_ENTERIDLE if wparam.0 == MSGF_MENU as usize => {
+            menu::round_popup(hwnd, HWND(lparam.0 as *mut _));
+            LRESULT(0)
+        }
+        windows::Win32::UI::WindowsAndMessaging::WM_MEASUREITEM
+        | windows::Win32::UI::WindowsAndMessaging::WM_DRAWITEM
+            if wparam.0 == 0 && unsafe { menu::handle(message, lparam) } =>
+        {
+            LRESULT(1)
+        }
         FORWARD if !runtime::PROBE => {
             match wparam.0 {
                 0 => send_trigger(TriggerKind::Tray),

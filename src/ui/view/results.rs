@@ -165,25 +165,29 @@ impl RingView {
         cx.notify();
     }
 
-    pub(super) fn result_panel(&self, c: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn result_panel(&self, c: Palette, glass: bool, cx: &mut Context<Self>) -> Div {
         let s = &self.search;
         let selected = s.results.selected;
         let rows = &s.results.rows;
         let start = selected.saturating_sub(4).min(rows.len().saturating_sub(6));
-        let mut panel = div()
-            .flex()
-            .flex_col()
-            .w(px(436.))
-            .p_2()
-            .gap_1()
-            .bg(rgb(c.surface))
-            .border_1()
-            .border_color(rgb(c.line))
-            .rounded_xl()
-            .shadow_lg()
-            .text_color(rgb(c.ink))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
+        let mut panel = (if glass {
+            crate::ui::glass::panel(c, self.controls.clone())
+        } else {
+            div()
+                .bg(rgb(c.surface))
+                .border_1()
+                .border_color(rgb(c.line))
+                .shadow_lg()
+        })
+        .flex()
+        .flex_col()
+        .w(px(436.))
+        .p_2()
+        .gap_1()
+        .rounded_xl()
+        .text_color(rgb(c.ink))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
         for (i, row) in rows.iter().enumerate().skip(start).take(6) {
             let key = match row.target {
                 Target::File(Provider::Everything, _) => "everything",
@@ -213,6 +217,10 @@ impl RingView {
             let generation = s.results.generation;
             let original = row.clone();
             let other = row.clone();
+            let highlight = move |amount| gpui::Rgba {
+                a: if glass { 0.62 } else { 1. },
+                ..tint(c.surface, c.accent, amount)
+            };
             let mut entry = div()
                 .flex()
                 .items_center()
@@ -220,8 +228,11 @@ impl RingView {
                 .px_2()
                 .h(px(46.))
                 .rounded_md()
-                .when(active, |d| d.bg(tint(c.surface, c.accent, 0.13)))
-                .hover(move |d| d.bg(tint(c.surface, c.accent, 0.09)))
+                .when(active, |d| d.bg(highlight(0.13)))
+                .when(active && glass, |d| {
+                    d.border_1().border_color(rgb(c.accent))
+                })
+                .hover(move |d| d.bg(highlight(0.09)))
                 .cursor_pointer()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -263,7 +274,7 @@ impl RingView {
                                 .px_2()
                                 .py_1()
                                 .rounded_md()
-                                .bg(rgb(c.surface))
+                                .bg(highlight(0.))
                                 .hover(move |d| d.text_color(rgb(c.accent)))
                                 .on_mouse_down(
                                     MouseButton::Left,
