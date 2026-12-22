@@ -42,8 +42,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     DispatchMessageW, GetMessageW, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassW,
     RegisterWindowMessageW, SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage,
-    IDI_APPLICATION, MF_STRING, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_COMMAND,
-    WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
+    IDI_APPLICATION, MF_CHECKED, MF_STRING, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP,
+    WM_COMMAND, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
     WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
@@ -135,8 +135,7 @@ fn run(
     // SAFETY: this fresh tray thread pumps STA messages until teardown.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let mut policy = Policy::new(hwnd, shared.clone());
-    policy.enabled = runtime::PROBE && std::env::args_os().skip(1).any(|arg| arg == "--game-mode");
-    diagnostic!("gpui-window: game_mode={} custom_games=0", policy.enabled);
+    policy.load_games();
     policy.reconnect();
     POLICY.with(|slot| slot.replace(Some(policy)));
     refresh_policy(hwnd, true);
@@ -514,30 +513,27 @@ unsafe fn show_menu(hwnd: HWND) {
             label(if active { "pause" } else { "resume" }).to_owned(),
         ),
     ];
+    let (enabled, count) = POLICY.with(|slot| {
+        slot.try_borrow()
+            .ok()
+            .and_then(|state| state.as_ref().map(|p| (p.enabled, p.games.len())))
+            .unwrap_or_default()
+    });
+    entries.push((MENU_GAME, label("gameMode").to_owned()));
     if runtime::PROBE {
-        let (enabled, count) = POLICY.with(|slot| {
-            slot.try_borrow()
-                .ok()
-                .and_then(|state| state.as_ref().map(|p| (p.enabled, p.games.len())))
-                .unwrap_or_default()
-        });
-        entries.push((
-            MENU_GAME,
-            if enabled {
-                "Game mode: On"
-            } else {
-                "Game mode: Off"
-            }
-            .into(),
-        ));
         entries.push((MENU_ADD_GAME, "Add game EXE...".into()));
         entries.push((MENU_CLEAR_GAMES, format!("Clear custom games ({count})")));
     }
     entries.push((MENU_QUIT, label("quit").to_owned()));
     let appended = entries.into_iter().try_for_each(|(id, text)| {
         let title = windows::core::HSTRING::from(text);
+        let flags = if id == MENU_GAME && enabled {
+            MF_STRING | MF_CHECKED
+        } else {
+            MF_STRING
+        };
         // SAFETY: AppendMenuW copies the terminated string during the call.
-        unsafe { AppendMenuW(menu, MF_STRING, id, &title) }
+        unsafe { AppendMenuW(menu, flags, id, &title) }
     });
     if appended.is_err() {
         // SAFETY: balancing CreatePopupMenu above.
@@ -583,6 +579,7 @@ unsafe fn show_menu(hwnd: HWND) {
         MENU_SHOW => send_trigger(TriggerKind::Tray),
         MENU_SETTINGS => send_command(Command::Settings),
         MENU_TOGGLE => apply_takeover(hwnd, true),
+        MENU_GAME if !runtime::PROBE => send_command(Command::SetGameMode(!enabled)),
         MENU_GAME | MENU_ADD_GAME | MENU_CLEAR_GAMES => change_game_mode(hwnd, picked),
         MENU_QUIT => request_quit(),
         _ => {}
@@ -774,6 +771,14 @@ fn drain_control(hwnd: HWND) {
                             show_toast(hwnd, label("app"), label("recovered"), true);
                         } else {
                             diagnostic!("config-changed");
+                            if !runtime::PROBE {
+                                POLICY.with(|slot| {
+                                    if let Some(policy) = slot.borrow_mut().as_mut() {
+                                        policy.load_games();
+                                    }
+                                });
+                                refresh_policy(hwnd, true);
+                            }
                             if old != runtime::triggers() {
                                 TAKEOVER.with(|slot| {
                                     if let Some(t) = slot.borrow_mut().as_mut() {

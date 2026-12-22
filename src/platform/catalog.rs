@@ -28,7 +28,11 @@ use winreg::{
 };
 
 static INDEX: RwLock<Option<Arc<Vec<App>>>> = RwLock::new(None);
-static REQUESTS: OnceLock<flume::Sender<bool>> = OnceLock::new();
+enum Scan {
+    Changed,
+    Full(Option<flume::Sender<()>>),
+}
+static REQUESTS: OnceLock<flume::Sender<Scan>> = OnceLock::new();
 
 pub fn snapshot() -> Arc<Vec<App>> {
     INDEX
@@ -38,7 +42,16 @@ pub fn snapshot() -> Arc<Vec<App>> {
         .unwrap_or_default()
 }
 pub fn refresh() -> bool {
-    REQUESTS.get().is_some_and(|tx| tx.try_send(true).is_ok())
+    REQUESTS
+        .get()
+        .is_some_and(|tx| tx.try_send(Scan::Full(None)).is_ok())
+}
+
+pub async fn rescan() -> Option<Arc<Vec<App>>> {
+    let (tx, rx) = flume::bounded(1);
+    REQUESTS.get()?.try_send(Scan::Full(Some(tx))).ok()?;
+    rx.recv_async().await.ok()?;
+    Some(snapshot())
 }
 
 pub fn start() {
@@ -59,7 +72,7 @@ pub fn start() {
                 .collect();
             let mut watcher =
                 notify::recommended_watcher(move |_: notify::Result<notify::Event>| {
-                    let _ = tx.try_send(false);
+                    let _ = tx.try_send(Scan::Changed);
                 })
                 .ok();
             if let Some(w) = watcher.as_mut() {
@@ -69,6 +82,7 @@ pub fn start() {
             }
             let mut extra = vec![];
             let mut full = true;
+            let mut waiting: Vec<flume::Sender<()>> = Vec::new();
             loop {
                 if full {
                     let mut next = app_paths();
@@ -81,16 +95,22 @@ pub fn start() {
                 }
                 entries.extend_from_slice(&extra);
                 *INDEX.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(entries));
-                let Ok(request) = rx.recv() else { break };
-                full = request;
-                while let Ok(other) = rx.try_recv() {
-                    full |= other;
+                for reply in waiting.drain(..) {
+                    let _ = reply.try_send(());
                 }
-                while !full {
-                    match rx.recv_timeout(Duration::from_secs(2)) {
-                        Ok(next) => full = next,
-                        Err(_) => break,
+                let Ok(request) = rx.recv() else { break };
+                full = false;
+                let mut next = Some(request);
+                while let Some(request) = next {
+                    if let Scan::Full(reply) = request {
+                        full = true;
+                        waiting.extend(reply);
                     }
+                    next = if full {
+                        rx.try_recv().ok()
+                    } else {
+                        rx.recv_timeout(Duration::from_secs(2)).ok()
+                    };
                 }
             }
             unsafe { CoUninitialize() };

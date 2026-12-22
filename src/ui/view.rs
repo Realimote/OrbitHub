@@ -173,6 +173,7 @@ pub struct RingView {
     swap: Option<Instant>,
     frame: Instant,
     pills: [ring::Pill; ring::LIMIT],
+    lens_layout: Option<crate::lens::Layout>,
     lenses: Option<std::sync::Arc<gpui::RenderImage>>,
     preparing: Option<gpui::Task<()>>,
     search_transition: ring::SearchTransition,
@@ -210,6 +211,7 @@ impl RingView {
             swap: None,
             frame: Instant::now(),
             pills: Default::default(),
+            lens_layout: None,
             lenses: None,
             preparing: None,
             search_transition: Default::default(),
@@ -399,19 +401,29 @@ impl RingView {
         cx.notify();
     }
 
-    fn sync_glass(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !enabled {
-            self.preparing = None;
-            if let Some(image) = self.lenses.take() {
-                let _ = window.drop_image(image);
-            }
-        } else if self.lenses.is_none() && self.preparing.is_none() {
-            let worker = cx.background_spawn(async { super::glass::prepare() });
+    fn sync_glass(
+        &mut self,
+        layout: Option<crate::lens::Layout>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.lens_layout == layout {
+            return;
+        }
+        self.lens_layout = layout;
+        self.preparing = None;
+        if let Some(image) = self.lenses.take() {
+            let _ = window.drop_image(image);
+        }
+        if let Some(layout) = layout {
+            let worker = cx.background_spawn(async move { super::glass::prepare(layout) });
             self.preparing = Some(cx.spawn(async move |view, cx| {
                 let image = worker.await;
                 let _ = view.update(cx, |this, cx| {
-                    this.lenses = Some(image);
-                    cx.notify();
+                    if this.lens_layout == Some(layout) {
+                        this.lenses = Some(image);
+                        cx.notify();
+                    }
                 });
             }));
         }
@@ -423,9 +435,9 @@ impl RingView {
         content: Capsule<'_>,
         slot: usize,
         light: f32,
-        glass: bool,
-        sweep: Option<f32>,
+        local_sweep: Option<f32>,
     ) -> Div {
+        let glass = self.lens_layout.is_some();
         let c = c.capsule(glass);
         let expansion = self.pills[slot].expansion;
         let Capsule {
@@ -454,13 +466,13 @@ impl RingView {
                     .child(caption(hint, c.muted, false, reading)),
             );
         }
-        let body = if glass {
+        let body = if let Some(layout) = self.lens_layout {
             super::glass::capsule(
                 c,
                 light,
                 self.lenses.clone(),
-                crate::lens::frame(slot, expansion),
-                sweep.map(|a| a - ring::angle(slot)),
+                layout.frame(slot, expansion),
+                local_sweep,
             )
         } else {
             capsule(c, light)
@@ -638,7 +650,9 @@ impl Render for RingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = runtime::snapshot();
         let glass = runtime::glass_enabled(&snapshot.config.settings.theme);
-        self.sync_glass(glass, window, cx);
+        if !glass {
+            self.sync_glass(None, window, cx);
+        }
         if self.session == 0 {
             // The native window is created long before its first activation.
             return div().track_focus(&self.focus);
@@ -753,6 +767,16 @@ impl Render for RingView {
                 * (0.78 + 0.22 * arrival),
             child: parent.is_some(),
         };
+        if glass {
+            self.sync_glass(
+                (orbit.count > 0).then_some(crate::lens::Layout {
+                    count: orbit.count,
+                    child: orbit.child,
+                }),
+                window,
+                cx,
+            );
+        }
         let interactive = !searching && !self.reveal.closing;
         let mut layer = div().absolute().size_full().opacity((1. - mix) * arrival);
         let hub = (mix == 0. && !searching).then(|| {
@@ -830,7 +854,13 @@ impl Render for RingView {
                 }
             }
             let button = self
-                .pill(c, content, slot, light, glass && !orbit.child, sweep)
+                .pill(
+                    c,
+                    content,
+                    slot,
+                    light,
+                    sweep.map(|a| a - orbit.angle(slot)),
+                )
                 .absolute()
                 .left(px(x - width / 2.))
                 .top(px(y - height / 2.))

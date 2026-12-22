@@ -244,6 +244,20 @@ impl Policy {
         None
     }
 
+    pub fn load_games(&mut self) {
+        let (enabled, paths) = crate::runtime::game_settings();
+        self.enabled = enabled;
+        self.games = paths
+            .iter()
+            .map(|p| p.replace('/', r"\").encode_utf16().collect())
+            .collect();
+        diagnostic!(
+            "gpui-window: game_mode={} custom_games={}",
+            enabled,
+            self.games.len()
+        );
+    }
+
     pub fn add(&mut self, path: Vec<u16>) {
         if !self.games.iter().any(|p| same_path(p, &path)) {
             self.games.push(path);
@@ -295,13 +309,18 @@ fn covers_monitor(hwnd: HWND) -> bool {
 
 fn image(hwnd: HWND) -> Option<Vec<u16>> {
     let mut pid = 0;
+    // SAFETY: only requesting the PID of the observed foreground window.
+    if unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) } == 0 {
+        return None;
+    }
+    process_image(pid)
+}
+
+pub(crate) fn process_image(pid: u32) -> Option<Vec<u16>> {
     let mut buffer = vec![0; 32768];
     let mut len = buffer.len() as u32;
-    // SAFETY: limited read-only access to the foreground image. No path logging.
+    // SAFETY: limited read-only access to the process image. No path logging.
     unsafe {
-        if GetWindowThreadProcessId(hwnd, Some(&mut pid)) == 0 {
-            return None;
-        }
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let result = QueryFullProcessImageNameW(
             process,
@@ -321,14 +340,15 @@ fn same_path(a: &[u16], b: &[u16]) -> bool {
     unsafe { CompareStringOrdinal(a, b, true) == CSTR_EQUAL }
 }
 
-/// Run the modal system picker on the tray thread, outside any context borrow.
-/// The hook and launcher threads remain independent.
+/// Called on a dedicated thread in the app or on the probe tray STA.
 pub fn pick_game(hwnd: HWND) -> Option<Vec<u16>> {
     let mut buffer = vec![0; 32768];
+    let title = windows::core::HSTRING::from(crate::labels::label("browseGame"));
     let mut dialog = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: hwnd,
-        lpstrFilter: w!("Game executable (*.exe)\0*.exe\0"),
+        lpstrTitle: windows::core::PCWSTR(title.as_ptr()),
+        lpstrFilter: w!("*.exe\0*.exe\0"),
         lpstrFile: PWSTR(buffer.as_mut_ptr()),
         nMaxFile: buffer.len() as u32,
         Flags: OFN_DONTADDTORECENT | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,

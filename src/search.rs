@@ -82,6 +82,43 @@ pub fn include_app(name: &str, exclude_uninstall: bool) -> bool {
         && !(exclude_uninstall && (name.contains("uninstall") || name.contains("卸载")))
 }
 
+/// Keep the first launch route in catalog order (user shortcut before machine
+/// shortcut and App Paths). Filtering happens after deduplication.
+pub fn choices(apps: &[App], exclude_uninstall: bool) -> Vec<App> {
+    let mut seen = HashSet::new();
+    let mut options: Vec<_> = apps
+        .iter()
+        .filter(|app| include_app(&app.name, exclude_uninstall) && seen.insert(key(&app.resolved)))
+        .cloned()
+        .collect();
+    options.sort_by_cached_key(|app| app.name.to_lowercase());
+    options
+}
+
+impl App {
+    pub fn draft(&self) -> Item {
+        let mut item =
+            crate::editor::new_item(CategoryId::Applications).expect("fixed application category");
+        if let Item::App {
+            name,
+            target,
+            aumid,
+            origin,
+            ..
+        } = &mut item
+        {
+            name.clone_from(&self.name);
+            *origin = data_logic::config::AppOrigin::Imported;
+            if self.packaged {
+                *aumid = Some(self.launch.clone());
+            } else {
+                *target = Some(self.launch.clone());
+            }
+        }
+        item
+    }
+}
+
 pub fn engine_key(engine: SearchEngine) -> &'static str {
     match engine {
         SearchEngine::Bing => "bing",
@@ -327,6 +364,40 @@ mod tests {
             launch: format!(r"C:\menu\{n}.lnk"),
             resolved: format!(r"C:\Apps\{n}.exe"),
             packaged: false,
+        }
+    }
+    #[test]
+    fn import_preserves_shortcuts_and_packaged_ids_and_never_runs_as_admin() {
+        let link = app("Paint", 1);
+        let mut exe = link.clone();
+        exe.launch = exe.resolved.to_lowercase();
+        exe.resolved = exe.launch.clone();
+        let store = App {
+            name: "Calc".into(),
+            launch: "Family!Calc".into(),
+            resolved: "Family!Calc".into(),
+            packaged: true,
+        };
+        let apps = [link.clone(), exe, store.clone(), app("卸载", 2)];
+        assert_eq!(choices(&apps, true), [store.clone(), link.clone()]);
+        assert_eq!(choices(&apps, false).len(), 3);
+        for app in [link, store] {
+            let draft = app.draft();
+            assert_ne!(draft.id(), app.draft().id());
+            let Item::App {
+                target,
+                aumid,
+                origin,
+                run_as_admin,
+                ..
+            } = draft
+            else {
+                panic!()
+            };
+            assert_eq!(origin, data_logic::config::AppOrigin::Imported);
+            assert!(!run_as_admin);
+            assert_eq!(target.as_ref(), (!app.packaged).then_some(&app.launch));
+            assert_eq!(aumid.as_ref(), app.packaged.then_some(&app.launch));
         }
     }
     #[test]

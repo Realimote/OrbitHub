@@ -1,4 +1,5 @@
 //! Preferences save immediately. Category and item drafts require explicit save.
+mod apps;
 mod form;
 mod keys;
 mod search;
@@ -107,6 +108,7 @@ impl Session {
                         system_motion,
                         transition: None,
                         save: Save::Idle,
+                        picker: None,
                         form: None,
                         keys: None,
                         search: Default::default(),
@@ -134,6 +136,7 @@ const SECTIONS: [(&str, Section, usize, &str); 9] = [
 fn issue_label(code: IssueCode) -> &'static str {
     match code {
         IssueCode::InvalidHotkey | IssueCode::EmptyHotkey => "invalidCombo",
+        IssueCode::InvalidGamePath => "invalidGame",
         IssueCode::EmptyItemName => "needName",
         IssueCode::EmptyFolderPath | IssueCode::RelativeFolderPath => "needPath",
         IssueCode::InvalidUrl | IssueCode::UnsupportedUrlScheme => "needUrl",
@@ -158,6 +161,7 @@ struct Settings {
     system_motion: bool,
     transition: Option<(Section, Instant)>,
     save: Save,
+    picker: Option<apps::Picker>,
     form: Option<Form>,
     keys: Option<keys::Keys>,
     search: search::Controls,
@@ -300,8 +304,10 @@ impl Settings {
         if matches!(values.first(), Some((_, Preference::Accent(_)))) {
             let active = settings.theme.accent == ThemeAccent::Monet;
             let hint = match cx.try_global::<super::Monet>() {
+                _ if !active => "monetOff",
                 Some(state) if !state.loaded => "monetLoading",
                 Some(state) if state.colors.is_none() => "monetFallback",
+                Some(state) if state.from_engine => "monetEngine",
                 _ => "monetHint",
             };
             let mut follow = style::toggle("monet", active, c);
@@ -420,6 +426,7 @@ impl Render for Settings {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             this.transition = motion.then(|| (this.section, Instant::now()));
                             this.form = None;
+                            this.picker = None;
                             this.search.port = None;
                             this.section = section;
                             if section == Section::Search {
@@ -471,6 +478,7 @@ impl Render for Settings {
                 Save::Failed => "saveFailed",
                 Save::Feedback(key) => key,
                 _ if state.recovered => "recovered",
+                _ if self.picker.is_some() => "pickerHelp",
                 _ if editing => "draftHelp",
                 _ if self.section == Section::Hotkeys => "comboHelp",
                 _ if self.section == Section::General || self.section == Section::Appearance => {
@@ -540,7 +548,9 @@ impl Render for Settings {
         let mut panel = div()
             .id((
                 "panel",
-                if editing {
+                if self.picker.is_some() {
+                    SECTIONS.len() + 1
+                } else if editing {
                     SECTIONS.len()
                 } else {
                     self.section as usize
@@ -598,6 +608,8 @@ impl Render for Settings {
             panel = panel.child(label("saving"));
         } else if let Some(form) = &self.form {
             panel = panel.child(form.render(c, cx));
+        } else if let Some(picker) = &self.picker {
+            panel = panel.child(picker.render(c, cx));
         } else {
             match self.section {
                 Section::General => {
@@ -804,6 +816,15 @@ impl Settings {
                     }))
                 })),
         );
+        if self.section == Section::Applications {
+            list = list.child(
+                button("pickApp", false, c)
+                    .child(label("pickApp"))
+                    .when(!locked, |d| {
+                        d.on_click(cx.listener(|this, _, w, cx| this.open_picker(w, cx)))
+                    }),
+            );
+        }
         if self.section == Section::Terminal {
             let snapshot = base.clone();
             list = list.child(

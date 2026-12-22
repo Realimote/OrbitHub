@@ -109,6 +109,8 @@ pub enum IssueCode {
     EmptyHotkey,
     /// Invalid combination or duplicate action binding.
     InvalidHotkey,
+    /// A custom game requires a full executable path.
+    InvalidGamePath,
     /// `terminal.cwd` is empty.
     EmptyTerminalCwd,
     /// The last-good config was used after the primary file failed.
@@ -641,6 +643,26 @@ fn validate_settings(
         );
     }
 
+    for (i, path) in settings.takeover.game_executables.iter().enumerate() {
+        let bytes = path.as_bytes();
+        if bytes.len() < 8
+            || !bytes[0].is_ascii_alphabetic()
+            || bytes[1] != b':'
+            || !matches!(bytes[2], b'/' | b'\\')
+            || !path.to_ascii_lowercase().ends_with(".exe")
+            || path[3..].contains([':', '"', '*', '?', '<', '>', '|'])
+            || path.chars().any(char::is_control)
+            || path[3..]
+                .split(['/', '\\'])
+                .any(|part| matches!(part, "" | "." | ".."))
+        {
+            report.error(
+                IssueCode::InvalidGamePath,
+                format!("settings.takeover.gameExecutables[{i}]"),
+                "expected a full game EXE path",
+            );
+        }
+    }
     use super::hotkey::{Action, Combo};
     let mut seen = Vec::new();
     for action in Action::ALL {

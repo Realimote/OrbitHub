@@ -79,6 +79,8 @@ input
 
 ### 3.4 策展 vs 索引
 
+应用程序设置页按索引顺序去重后再按名称排序，可按名称或启动目标筛选。选择时创建带新 UUID 的草稿，保留原始快捷方式或 EXE 路径。商店应用单独保存 AUMID。选择本身不启动应用，只有保存才写入配置。
+
 - Applications 分类里的 item 是**策展**；索引是搜索用的全量应用。
 - 搜索时策展项优先；索引项不写进配置，除非用户在设置页导入（`origin: imported`）。
 - 结果项标记 `kind`（app/file/folder/url/web/command）、`source`（curated/indexed/file/web）和 `provider`。

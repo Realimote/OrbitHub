@@ -145,6 +145,7 @@ pub enum Preference {
     Mode(ThemeMode),
     Accent(ThemeAccent),
     LiquidGlass(bool),
+    GameMode(bool),
     Engine(SearchEngine),
     Everything(bool),
     Listary(bool),
@@ -162,6 +163,7 @@ impl Preference {
             Self::Language(_) => Self::Language(settings.language),
             Self::Mode(_) => Self::Mode(settings.theme.mode),
             Self::Accent(_) => Self::Accent(settings.theme.accent),
+            Self::GameMode(_) => Self::GameMode(settings.takeover.game_mode),
             Self::LiquidGlass(_) => Self::LiquidGlass(settings.theme.liquid_glass),
             Self::Engine(_) => Self::Engine(settings.search.engine),
             Self::Everything(_) => Self::Everything(settings.search.everything.enabled),
@@ -180,6 +182,7 @@ impl Preference {
             Self::Language(value) => settings.language = value,
             Self::Mode(value) => settings.theme.mode = value,
             Self::Accent(value) => settings.theme.accent = value,
+            Self::GameMode(value) => settings.takeover.game_mode = value,
             Self::LiquidGlass(value) => settings.theme.liquid_glass = value,
             Self::Engine(value) => settings.search.engine = value,
             Self::Everything(value) => settings.search.everything.enabled = value,
@@ -205,7 +208,7 @@ pub enum EditRequest {
         overwrite: bool,
     },
     Hotkeys {
-        expected: Option<crate::editor::Hotkeys>,
+        expected: Option<Box<crate::editor::Hotkeys>>,
         value: crate::editor::Hotkeys,
     },
     Reload,
@@ -381,6 +384,35 @@ mod tests {
             serde_json::to_value(&external.settings.theme)?["liquidGlass"],
             true
         );
+        Ok(())
+    }
+
+    #[test]
+    fn tray_game_toggle_merges_new_game_paths_and_survives_restart(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let paths = ConfigPaths::from_config_file(dir.path().join("config.json"));
+        let (base, _) = startup(&paths)?;
+        let mut external = base.clone();
+        external
+            .settings
+            .takeover
+            .game_executables
+            .push(r"D:\Games\Game.exe".into());
+        external.settings.takeover.win_s = false;
+        fs::write(&paths.config_file, external.to_json_bytes()?)?;
+        let mut current = Arc::new(base);
+        let mut watch = Watch::default();
+        for enabled in [true, false] {
+            current = watch.edit(
+                &paths,
+                Some(Preference::GameMode(!enabled)),
+                Preference::GameMode(enabled),
+                &current,
+            )?;
+            external.settings.takeover.game_mode = enabled;
+            assert_eq!(startup(&paths)?.0, external);
+        }
         Ok(())
     }
 

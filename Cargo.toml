@@ -53,7 +53,7 @@ path = "src/main.rs"
 url = "2"
 pinyin = { version = "0.11", default-features = false, features = ["plain"] }
 material-colors = { version = "0.5", features = ["quantize"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp","ico"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp", "ico", "gif", "webp"] }
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
@@ -71,7 +71,7 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 flume.workspace = true
 gpui.workspace = true
 raw-window-handle.workspace = true
-windows = { workspace = true, features = ["Win32_System_Registry", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming", "Win32_System_DataExchange", "Win32_UI_Shell_Common"] }
+windows = { workspace = true, features = ["Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming", "Win32_System_DataExchange", "Win32_UI_Shell_Common"] }
 windows-core.workspace = true
 
 [dev-dependencies]

@@ -1,9 +1,7 @@
 //! Shared controls for the preferences, shortcut and hotkey pages.
 use super::{glyph, tint, Palette};
 use crate::{labels::label, theme};
-use gpui::{
-    div, linear_color_stop, linear_gradient, prelude::*, px, rgb, Div, FontWeight, Stateful,
-};
+use gpui::{div, prelude::*, px, rgb, Div, FontWeight, Stateful};
 
 fn control(key: impl Into<gpui::ElementId>, c: Palette) -> Stateful<Div> {
     div()
@@ -169,6 +167,19 @@ pub(super) fn nav(
 }
 
 pub(super) fn brand(c: Palette) -> Div {
+    use std::sync::{Arc, LazyLock};
+    static MARKS: LazyLock<[Arc<gpui::Image>; 2]> = LazyLock::new(|| {
+        [
+            include_bytes!("../assets/light.png").as_slice(),
+            include_bytes!("../assets/dark.png").as_slice(),
+        ]
+        .map(|data| {
+            Arc::new(gpui::Image::from_bytes(
+                gpui::ImageFormat::Png,
+                data.to_vec(),
+            ))
+        })
+    });
     div()
         .flex()
         .flex_none()
@@ -177,19 +188,9 @@ pub(super) fn brand(c: Palette) -> Div {
         .px_3()
         .py_4()
         .child(
-            div()
+            gpui::img(MARKS[c.dark as usize].clone())
                 .size(px(34.))
-                .rounded(px(theme::CONTROL_RADIUS))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(linear_gradient(
-                    145.,
-                    linear_color_stop(tint(c.accent, c.ink, 0.22), 0.),
-                    linear_color_stop(rgb(c.accent), 1.),
-                ))
-                .child(glyph(8, c.surface)),
+                .flex_none(),
         )
         .child(
             div()

@@ -4,13 +4,21 @@ use image::{imageops::FilterType, ImageFormat, ImageReader, Limits};
 use material_colors::{color::Rgb, image::extract_color, scheme::Scheme, theme::ThemeBuilder};
 use std::io::{BufRead, Seek};
 
+pub mod engine;
+
 pub type Colors = [Palette; 2];
 
 pub fn extract(source: impl BufRead + Seek) -> Option<Colors> {
     let mut reader = ImageReader::new(source).with_guessed_format().ok()?;
     if !matches!(
         reader.format(),
-        Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Bmp)
+        Some(
+            ImageFormat::Jpeg
+                | ImageFormat::Png
+                | ImageFormat::Bmp
+                | ImageFormat::Gif
+                | ImageFormat::WebP
+        )
     ) {
         return None;
     }
@@ -66,6 +74,25 @@ mod tests {
             .unwrap();
         bytes.set_position(0);
         extract(bytes)
+    }
+
+    #[test]
+    fn engine_preview_decodes_gif_first_frame_and_webp() {
+        let red = image::RgbaImage::from_pixel(8, 4, image::Rgba([205, 45, 42, 255]));
+        let green = image::RgbaImage::from_pixel(8, 4, image::Rgba([5, 180, 116, 255]));
+        let expected = wallpaper([205, 45, 42, 255], 8).unwrap();
+        let mut gif = Vec::new();
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif);
+            encoder
+                .encode_frame(image::Frame::new(red.clone()))
+                .unwrap();
+            encoder.encode_frame(image::Frame::new(green)).unwrap();
+        }
+        assert_eq!(extract(Cursor::new(gif)), Some(expected));
+        let mut webp = Cursor::new(Vec::new());
+        red.write_to(&mut webp, ImageFormat::WebP).unwrap();
+        assert_eq!(extract(Cursor::new(webp.into_inner())), Some(expected));
     }
 
     #[test]

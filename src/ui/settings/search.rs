@@ -135,7 +135,7 @@ impl Settings {
                     .child(note(c, "credits"))
                     .child(self.open_link(
                         "github",
-                        "https://github.com/Realimote/OrbitLauncher",
+                        "https://github.com/Realimote/OrbitHub",
                         c,
                         cx,
                     )),

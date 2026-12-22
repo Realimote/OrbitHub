@@ -65,7 +65,9 @@
     },
     "takeover": {
       "winTap": true,
-      "winS": true
+      "winS": true,
+      "gameMode": false,
+      "gameExecutables": []
     },
     "hotkeys": {
       "openMainFallback": "Alt+Space",
@@ -104,11 +106,13 @@
 | `language` | `system` / `zh-CN` / `en-US` | 首次跟系统；设置页可覆盖 |
 | `theme.layout` | `ring` / `list` | v0.1 只实现 `ring`；`list` 值接受但回退 `ring` + 警告 |
 | `theme.mode` | `system` / `light` / `dark` | |
-| `theme.accent` | 内置强调色 | 默认 `blue`，可选 `violet` / `emerald` / `amber` / `rose` / `slate` / `monet`。最后一项根据本地壁纸生成深浅配色。读取失败时临时使用蓝色，不改写选择。旧版不认识新枚举值，降级前先选择固定预设。 |
-| `theme.liquidGlass` | boolean | 实验性主环胶囊材质，默认 false。旧配置缺省时关闭，设置页切换后自动保存 |
+| `theme.accent` | 内置强调色 | 默认 `blue`，可选 `violet` / `emerald` / `amber` / `rose` / `slate` / `monet`。最后一项根据 Wallpaper Engine 本地图片或预览、Windows 壁纸依次尝试生成深浅配色。读取失败时临时使用蓝色，不改写选择。旧版不认识新枚举值，降级前先选择固定预设。 |
+| `theme.liquidGlass` | boolean | 实验性主副环胶囊材质，默认 false。旧配置缺省时关闭，设置页切换后自动保存 |
 | `theme.reducedMotion` | `system` / `reduce` / `allow` | 跟随系统默认 |
 | `takeover.winTap` | boolean | 是否接管裸 Win |
 | `takeover.winS` | boolean | 是否接管 Win+S |
+| `takeover.gameMode` | boolean | 全屏游戏期间暂停唤起快捷键，缺省 false |
+| `takeover.gameExecutables` | string[] | 自选游戏 EXE 的完整盘符路径，缺省空数组。只比较前台进程路径，不启动、不探测文件。关闭游戏模式后保留 |
 | `hotkeys.openMainFallback` | combo / null | 主环兜底；默认 `Alt+Space`；不允许裸键 |
 | `hotkeys.openSearchFallback` | combo / null | Search 的普通组合；默认 null（Win+S 是系统触发器） |
 | `hotkeys.toggleList` | combo / null | 切换 Ring/List；v0.2 前隐藏/无效 |
@@ -368,7 +372,7 @@ load config.json
   "settings": {
     "language": "system",
     "theme": { "layout": "ring", "mode": "system", "accent": "blue", "liquidGlass": false, "reducedMotion": "system" },
-    "takeover": { "winTap": true, "winS": true },
+    "takeover": { "winTap": true, "winS": true, "gameMode": false, "gameExecutables": [] },
     "hotkeys": { "openMainFallback": "Alt+Space", "openSearchFallback": null, "toggleList": null, "openSettings": null, "pauseTakeover": null },
     "startup": { "autostart": true, "showOnStart": false },
     "search": {

@@ -54,11 +54,11 @@ impl Palette {
             dark: false,
             background: 0xd0d0d0,
             surface: 0xfafafa,
-            ink: 0x202020,
+            ink: 0x050505,
             accent: 0x363636,
             line: 0xbcbcbc,
             shadow: 0x000000,
-            muted: 0x383838,
+            muted: 0x121212,
         }
     }
 }

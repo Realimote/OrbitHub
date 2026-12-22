@@ -1,14 +1,34 @@
-//! Static lens for the six capsules. All distances are in logical pixels.
+//! Static lens for the active ring. All distances are in logical pixels.
 //! The source is a neutral light field and the geometry of our own orbit.
-use crate::{layout::CAPSULE_COUNT, ring};
+use crate::ring;
 
 // Two logical pixels per step during the 14 px hover expansion, with exact endpoints.
 const STEPS: usize = 7;
-pub const FRAME_COUNT: usize = CAPSULE_COUNT * (STEPS + 1);
+
 const SCALE: f32 = 2.;
 
-pub fn frame(slot: usize, expansion: f32) -> usize {
-    slot + CAPSULE_COUNT * (expansion.clamp(0., 1.) * STEPS as f32).round() as usize
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub count: usize,
+    pub child: bool,
+}
+
+impl Layout {
+    pub fn frames(self) -> usize {
+        self.count * (STEPS + 1)
+    }
+
+    pub fn frame(self, slot: usize, expansion: f32) -> usize {
+        slot + self.count * (expansion.clamp(0., 1.) * STEPS as f32).round() as usize
+    }
+
+    fn orbit(self) -> ring::Orbit {
+        ring::Orbit {
+            count: self.count,
+            child: self.child,
+            radius: ring::RADIUS,
+        }
+    }
 }
 
 pub struct Lens {
@@ -18,11 +38,11 @@ pub struct Lens {
 }
 
 impl Lens {
-    pub fn new(index: usize) -> Self {
-        let slot = index % CAPSULE_COUNT;
-        let expansion = (index / CAPSULE_COUNT) as f32 / STEPS as f32;
-        let (w, h) = ring::pill_size(slot, expansion);
-        let (sin, cos) = ring::angle(slot).sin_cos();
+    pub fn new(layout: Layout, index: usize) -> Self {
+        let slot = index % layout.count;
+        let expansion = (index / layout.count) as f32 / STEPS as f32;
+        let (w, h) = layout.orbit().size(slot, expansion);
+        let (sin, cos) = layout.orbit().angle(slot).sin_cos();
         Self {
             half_width: w / 2.,
             radius: h / 2.,
@@ -75,10 +95,9 @@ impl Lens {
         let caustic = band(depth - 4.6, 2.6) * (0.5 + 0.5 * ny);
         let gray = (field - 71. * shoulder - 90. * side + 150. * crest + 45. * halo + 45. * caustic)
             .round() as u8;
-        // Straight alpha for GPUI. More transmission on the shoulder, a
-        // denser reading area and an almost opaque specular reflection.
+        // Clamp before halving straight alpha, including saturated highlights.
         let alpha = (206. - 142. * shoulder + 155. * crest + 30. * caustic).round() as u8;
-        [gray, gray, gray, alpha]
+        [gray, gray, gray, alpha / 2]
     }
 }
 
@@ -112,51 +131,60 @@ mod tests {
 
     #[test]
     fn cache_matches_every_pill_and_bounds_intermediate_height_error() {
-        let mut bytes = 0;
-        for index in 0..FRAME_COUNT {
-            let (w, h) = Lens::new(index).dimensions();
-            bytes += w * h * 4;
-        }
-        assert!(bytes < 6 * 1024 * 1024);
-        for slot in 0..CAPSULE_COUNT {
-            for step in 0..=140 {
-                let t = step as f32 / 140.;
-                let index = frame(slot, t);
-                assert!(index < FRAME_COUNT);
-                let (w, h) = Lens::new(index).dimensions();
-                let (width, height) = ring::pill_size(slot, t);
-                assert_eq!(w as f32, width * SCALE);
-                assert!((h as f32 / SCALE - height).abs() <= 1.);
+        for layout in layouts() {
+            let mut bytes = 0;
+            for index in 0..layout.frames() {
+                let (w, h) = Lens::new(layout, index).dimensions();
+                bytes += w * h * 4;
+            }
+            assert!(bytes < 8 * 1024 * 1024);
+            for slot in 0..layout.count {
+                for step in 0..=140 {
+                    let t = step as f32 / 140.;
+                    let index = layout.frame(slot, t);
+                    assert!(index < layout.frames());
+                    let (w, h) = Lens::new(layout, index).dimensions();
+                    let (width, height) = layout.orbit().size(slot, t);
+                    assert_eq!(w as f32, width * SCALE);
+                    assert!((h as f32 / SCALE - height).abs() <= 1.);
+                }
             }
         }
     }
 
+    fn layouts() -> impl Iterator<Item = Layout> {
+        std::iter::once(Layout {
+            count: crate::layout::CAPSULE_COUNT,
+            child: false,
+        })
+        .chain((1..=ring::LIMIT).map(|count| Layout { count, child: true }))
+    }
+
     #[test]
-    fn neutral_lens_retains_contrast_and_refracts_the_local_track() {
-        for index in 0..FRAME_COUNT {
-            let lens = Lens::new(index);
-            let (w, h) = lens.dimensions();
-            let mut min = 255;
-            let mut max = 0;
-            for y in 0..h {
-                let [r, g, b, a] = lens.pixel(w / 2, y);
-                assert_eq!([r, r], [g, b]);
-                if y == 5 {
-                    assert!(a < 190);
-                }
-                // Evaluate the composited light level on black, where text
-                // contrast is lowest, including the new variable transmission.
-                let level = u32::from(r) * u32::from(a) / 255;
-                max = max.max(level);
-                min = min.min(level);
-                if y.abs_diff(h / 2) <= 18 {
-                    assert!(a < 255 && level >= 165);
+    fn neutral_lens_halves_opacity_and_refracts_the_local_track() {
+        for layout in layouts() {
+            for index in 0..layout.frames() {
+                let lens = Lens::new(layout, index);
+                let (w, h) = lens.dimensions();
+                for y in 0..h {
+                    let [r, g, b, a] = lens.pixel(w / 2, y);
+                    assert_eq!([r, r], [g, b]);
+                    assert!(a <= 127);
+                    if y == 5 {
+                        assert!(a < 95);
+                    }
+                    if y == h / 2 {
+                        assert_eq!(a, 103);
+                    }
                 }
             }
-            assert!(max - min > 50);
         }
-        let top = Lens::new(frame(0, 0.));
-        let side = Lens::new(frame(1, 0.));
+        let main = Layout {
+            count: crate::layout::CAPSULE_COUNT,
+            child: false,
+        };
+        let top = Lens::new(main, main.frame(0, 0.));
+        let side = Lens::new(main, main.frame(1, 0.));
         let (width, _) = top.dimensions();
         let deltas = (0..width).map(|x| side.pixel(x, 5)[0].abs_diff(top.pixel(x, 5)[0]));
         assert!(deltas.max().unwrap() > 25);

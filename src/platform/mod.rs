@@ -13,7 +13,7 @@ pub mod command;
 pub mod error;
 pub mod hook;
 pub mod interop;
-mod policy;
+pub(crate) mod policy;
 use crate::ui::{settings, view};
 
 pub mod state;
@@ -572,6 +572,15 @@ async fn run_controller(
                 if launcher.closing == Some(started) {
                     launcher.close(cx, true, reason);
                 }
+            }
+            Command::SetGameMode(enabled) => {
+                let tx = launcher.commands.clone();
+                cx.spawn(async move |_| {
+                    if !crate::runtime::set_game_mode(enabled).await {
+                        let _ = tx.try_send(Command::Notice("gameMode", "saveFailed"));
+                    }
+                })
+                .detach();
             }
             Command::ConfigChanged => {
                 let _ = launcher.window.update(cx, |_, window, _| window.refresh());
