@@ -13,9 +13,16 @@ use image::{Frame, Rgba, RgbaImage};
 use std::sync::Arc;
 
 pub fn prepare(layout: lens::Layout) -> Arc<RenderImage> {
-    let frames = (0..layout.frames())
-        .map(|index| {
-            let lens = Lens::new(layout, index);
+    render_lenses((0..layout.frames()).map(|index| Lens::new(layout, index)))
+}
+
+pub fn controls() -> Arc<RenderImage> {
+    render_lenses(lens::Control::ALL.into_iter().map(lens::Control::lens))
+}
+
+fn render_lenses(lenses: impl Iterator<Item = Lens>) -> Arc<RenderImage> {
+    let frames = lenses
+        .map(|lens| {
             let (w, h) = lens.dimensions();
             let pixels = RgbaImage::from_fn(w, h, |x, y| Rgba(lens.pixel(x, y)));
             Frame::new(pixels)
@@ -54,7 +61,7 @@ pub fn capsule(
             if !painted {
                 // Also covers the first frames while the texture is being prepared.
                 let translucent = |color| gpui::Rgba {
-                    a: 103. / 255.,
+                    a: lens::coverage(103) as f32 / 255.,
                     ..color
                 };
                 let fallback = linear_gradient(
@@ -70,7 +77,8 @@ pub fn capsule(
             // Keep coverage independent of the sweep. Two soft, moving
             // glints follow the real outline, including between cached heights.
             let phase = local_angle.map_or(-0.55, f32::sin);
-            let shine = |amount: f32| rgba((GLINT << 8) | (amount * 127.) as u32);
+            let shine =
+                |amount: f32| rgba((GLINT << 8) | (amount * lens::coverage(127) as f32) as u32);
             for upper in [true, false] {
                 let at = |x: f32, y: f32| {
                     let (x, y) = if upper { (x, y) } else { (w - x, h - y) };
@@ -129,11 +137,46 @@ pub fn capsule(
         .items_center()
         .rounded_full()
         .border_1()
-        .border_color(rgba((GLINT << 8) | (29. + 41. * light) as u32))
+        .border_color(rgba(
+            (GLINT << 8) | lens::coverage((29. + 41. * light) as u8) as u32,
+        ))
         .shadow(vec![
             shadow(0x27, 6., 13., -3.),
             shadow(0x16, 1., 3., 0.),
             shadow(0x1a, 0., 0.5, 0.5),
         ])
         .child(lens)
+}
+
+// Back the variable-height reading area with a stronger neutral layer so
+// small text stays legible on dark desktops. Never fade the foreground.
+pub fn panel(c: Palette, image: Option<Arc<RenderImage>>) -> Div {
+    let stop = |color, alpha| rgba((color << 8) | lens::coverage(alpha) as u32);
+    div()
+        .bg(linear_gradient(
+            160.,
+            linear_color_stop(stop(c.surface, 210), 0.),
+            linear_color_stop(stop(c.background, 186), 1.),
+        ))
+        .border_1()
+        .border_color(stop(GLINT, 210))
+        .shadow_lg()
+        .when_some(image, |d, image| {
+            d.child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        let _ = window.paint_image(
+                            bounds,
+                            px(12.).into(),
+                            image,
+                            lens::Control::Results as usize,
+                            false,
+                        );
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+        })
 }

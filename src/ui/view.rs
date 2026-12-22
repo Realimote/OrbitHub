@@ -4,6 +4,7 @@ use crate::{
     activation::Page,
     labels::{self, label},
     launch::{self, Request},
+    lens::Control,
     platform::command::Command,
     ring::{self, Children, MID, RADIUS},
     runtime,
@@ -176,6 +177,8 @@ pub struct RingView {
     lens_layout: Option<crate::lens::Layout>,
     lenses: Option<std::sync::Arc<gpui::RenderImage>>,
     preparing: Option<gpui::Task<()>>,
+    controls: Option<std::sync::Arc<gpui::RenderImage>>,
+    preparing_controls: Option<gpui::Task<()>>,
     search_transition: ring::SearchTransition,
 }
 
@@ -214,6 +217,8 @@ impl RingView {
             lens_layout: None,
             lenses: None,
             preparing: None,
+            controls: None,
+            preparing_controls: None,
             search_transition: Default::default(),
         }
     }
@@ -543,8 +548,47 @@ impl RingView {
         cx.notify();
     }
 
-    fn back_button(&self, c: Palette, (x, y): (f32, f32), cx: &mut Context<Self>) -> Div {
-        surface(c, false)
+    fn sync_controls(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !enabled {
+            self.preparing_controls = None;
+            if let Some(image) = self.controls.take() {
+                let _ = window.drop_image(image);
+            }
+        } else if self.controls.is_none() && self.preparing_controls.is_none() {
+            let worker = cx.background_spawn(async { super::glass::controls() });
+            self.preparing_controls = Some(cx.spawn(async move |view, cx| {
+                let image = worker.await;
+                let _ = view.update(cx, |this, cx| {
+                    this.controls = Some(image);
+                    this.preparing_controls = None;
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
+    fn control(&self, c: Palette, active: bool, kind: Control, glass: bool) -> Div {
+        if !glass {
+            return surface(c, active);
+        }
+        super::glass::capsule(
+            c,
+            if active { 1. } else { 0.45 },
+            self.controls.clone(),
+            kind as usize,
+            None,
+        )
+        .when(active, |d| d.border_color(rgb(c.accent)))
+    }
+
+    fn back_button(
+        &self,
+        c: Palette,
+        glass: bool,
+        (x, y): (f32, f32),
+        cx: &mut Context<Self>,
+    ) -> Div {
+        self.control(c, false, Control::Hub, glass)
             .absolute()
             .left(px(x - 14.))
             .top(px(y - 14.))
@@ -562,8 +606,8 @@ impl RingView {
             )
     }
 
-    fn empty(c: Palette) -> Div {
-        surface(c, false)
+    fn empty(&self, c: Palette, glass: bool) -> Div {
+        self.control(c, false, Control::Empty, glass)
             .absolute()
             .left(px(MID - 95.))
             .top(px(MID + 42.))
@@ -588,12 +632,13 @@ impl RingView {
         cx: &mut Context<Self>,
         progress: f32,
         categories: &[Category],
+        glass: bool,
     ) -> Div {
         let width = 248. + 188. * progress;
         let mut chips = div().flex().gap(px(8.));
         for (i, category) in categories.iter().enumerate() {
             chips = chips.child(
-                surface(c, i == 4)
+                self.control(c, i == 4, Control::Chip, glass)
                     .size(px(38.))
                     .justify_center()
                     .when(self.page == Page::Search, |d| {
@@ -622,7 +667,7 @@ impl RingView {
             .pt(px(30.))
             .gap_3()
             .child(
-                surface(c, true)
+                self.control(c, true, Control::Search, glass)
                     .w(px(width))
                     .h(px(54.))
                     .px_4()
@@ -641,7 +686,7 @@ impl RingView {
             .child(if self.search.empty() {
                 chips.opacity(progress)
             } else {
-                self.result_panel(c, cx)
+                self.result_panel(c, glass, cx)
             })
     }
 }
@@ -657,7 +702,9 @@ impl Render for RingView {
             // The native window is created long before its first activation.
             return div().track_focus(&self.focus);
         }
+        self.sync_controls(glass, window, cx);
         let c = super::colors(window, cx);
+        let material = c.capsule(glass);
         let motion = self.motion(snapshot.config.settings.theme.reduced_motion);
         let now = Instant::now();
         let progress = if motion {
@@ -733,8 +780,14 @@ impl Render for RingView {
         }
         if mix > 0. {
             root = root.child(
-                self.search(c, cx, mix * progress, &snapshot.config.categories)
-                    .opacity(mix),
+                self.search(
+                    material,
+                    cx,
+                    mix * progress,
+                    &snapshot.config.categories,
+                    glass,
+                )
+                .opacity(mix),
             );
         }
         if mix == 1. {
@@ -889,35 +942,50 @@ impl Render for RingView {
             buttons.push(button);
         }
         layer = layer
-            .child(track(c, orbit, slots, sweep, hub))
+            .child(track(c, orbit, slots, sweep, hub, glass))
             .children(buttons);
         if orbit.child {
             if let Some(center) = hub.filter(|_| interactive) {
-                layer = layer.child(self.back_button(c, center, cx));
+                layer = layer.child(self.back_button(material, glass, center, cx));
             }
             if count == 0 {
-                layer = layer.child(Self::empty(c));
+                layer = layer.child(self.empty(material, glass));
             }
         }
+        if let Some((x, y)) = hub.filter(|_| glass && !orbit.child) {
+            layer = layer.child(
+                self.control(material, false, Control::Hub, true)
+                    .absolute()
+                    .size(px(28.))
+                    .left(px(x - 14.))
+                    .top(px(y - 14.))
+                    .justify_center()
+                    .child(div().rounded_full().size(px(5.)).bg(rgb(material.ink))),
+            );
+        }
         if let Some((name, hint)) = still_caption {
+            let c = material;
             let width = orbit.caption_width();
             layer = layer.child(
-                div()
-                    .absolute()
-                    .left(px(MID - width / 2.))
-                    .top(px(ring::CAPTION_TOP))
-                    .w(px(width))
-                    .max_h(px(ring::CAPTION_HEIGHT))
-                    .overflow_hidden()
-                    .bg(rgb(c.surface))
-                    .rounded(px(crate::theme::CARD_RADIUS))
-                    .p(px(6.))
-                    .text_center()
-                    .text_size(px(13.))
-                    .line_height(px(18.))
-                    .text_color(rgb(c.ink))
-                    .child(name)
-                    .child(div().text_xs().text_color(rgb(c.muted)).child(hint)),
+                (if glass {
+                    super::glass::panel(c, self.controls.clone())
+                } else {
+                    div().bg(rgb(c.surface))
+                })
+                .absolute()
+                .left(px(MID - width / 2.))
+                .top(px(ring::CAPTION_TOP))
+                .w(px(width))
+                .max_h(px(ring::CAPTION_HEIGHT))
+                .overflow_hidden()
+                .rounded(px(crate::theme::CARD_RADIUS))
+                .p(px(6.))
+                .text_center()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .text_color(rgb(c.ink))
+                .child(name)
+                .child(div().text_xs().text_color(rgb(c.muted)).child(hint)),
             );
         }
         root.child(layer)

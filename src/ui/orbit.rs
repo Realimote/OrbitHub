@@ -68,6 +68,7 @@ pub fn track(
     slots: [Slot; ring::LIMIT],
     sweep: Option<f32>,
     hub: Option<(f32, f32)>,
+    glass: bool,
 ) -> impl IntoElement {
     canvas(
         |_, _, _| (),
@@ -96,7 +97,7 @@ pub fn track(
                 let length = 0.42;
                 arc(window, inner, a - length / 2., length, 3., c.accent, 230);
             }
-            if let Some((x, y)) = hub.filter(|_| !orbit.child) {
+            if let Some((x, y)) = hub.filter(|_| !orbit.child && !glass) {
                 let disc = |r: f32, color| {
                     let origin = bounds.origin + point(px(x - r), px(y - r));
                     fill(Bounds::new(origin, size(px(2. * r), px(2. * r))), color)

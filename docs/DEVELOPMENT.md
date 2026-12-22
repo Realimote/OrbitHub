@@ -22,7 +22,7 @@
 - **Phase 1a — Linux spike 准备：完成（2026-11-22）。** `spikes/` 工作区三个纯逻辑 crate + 217 hermetic 单测，现已迁入根工作区。
 - **开发方式（A-004，2026-11-22 修订）：全部开发在 Linux**，用 `cargo-xwin` 交叉编译 / CI `windows-latest` 出 Windows 包；Windows 11 24H2 只作运行时/手测靶机（零工具链）。
 - **Phase 1b 已结案。** 选定 Rust + GPUI（A-007）。维护者已确认资源管理器只打开一次并显示结果。
-- **Phase 3D 功能开发收尾，Phase 4A 已启动。** 产品已接入应用索引、搜索输入与结果、文件服务、网站图标、设置和打包。继续复测 [3C 外观与启动](PHASE-3C-SMOKE.md)，并在同一候选版本执行 Phase 4 原生行为和性能矩阵。
+- **Phase 3D 开发已结束，Phase 4A 使用 v0.2.0-alpha 验收。** 产品已接入应用索引、搜索输入与结果、文件服务、网站图标、设置和打包。继续复测 [3C 外观与启动](PHASE-3C-SMOKE.md)，并在同一候选版本执行 Phase 4 原生行为和性能矩阵。
 
 ---
 
@@ -44,7 +44,7 @@
 
 ### Phase 3 — 按用户操作分批开发
 
-首批先做 3A，核对[四态设计稿](assets/ring-phase3a.svg)、指向反馈、子环、键鼠回退和搜索预览。24H2 复核后迭代，再接入条目编辑与启动。
+星环、编辑器和启动的回归项见 [3C](PHASE-3C-SMOKE.md)，搜索和交付见 [3D](PHASE-3D-SMOKE.md)。
 
 | 批次 | 一次跑通的操作 | 一起验证的功能 |
 |---|---|---|
@@ -110,11 +110,12 @@ git diff --check
 
 SSH 地址为 `git@github.com:Realimote/OrbitHub.git`，HTTPS 地址为 `https://github.com/Realimote/OrbitHub.git`。旧克隆若仍指向改名前的仓库，可按当前认证方式执行 `git remote set-url origin git@github.com:Realimote/OrbitHub.git` 或 `git remote set-url origin https://github.com/Realimote/OrbitHub.git`。已有工作分支可继续使用。
 
-以下以从 `main` 新建路线图整理分支为例。按 [§8](#8-验证命令)验证改动，按实际范围调整暂存路径，检查差异并排除密钥、日志和构建产物。
+以下示例从当前工作区新建预览版分支。按 [§8](#8-验证命令)验证改动，按实际范围调整暂存路径，检查差异并排除密钥、日志和构建产物。
 
 ```bash
-git switch -c docs/phase4-roadmap
-git add -- README.md README.zh.md CHANGELOG.md AGENTS.md docs/ROADMAP.md docs/DEVELOPMENT.md
+git switch -c release/v0.2.0-alpha
+git add -u
+git add -- src/bookmarks.rs src/platform/tray/menu.rs docs/assets/orbit-hub-ring.svg spikes/harness/gpui-window/HOOK-LOG-TEMPLATE.md
 git diff --cached --check
 git diff --cached --stat
 git diff --cached
@@ -123,7 +124,7 @@ git diff --cached
 核对后提交并推送当前分支。若远端已有同名分支且拒绝推送，先检查分叉提交，避免强制覆盖。
 
 ```bash
-git commit -m "docs: outline Phase 4 acceptance and v0.2 priorities"
+git commit -m "chore(release): prepare v0.2.0-alpha for Phase 4 acceptance"
 git push -u origin HEAD
 ```
 
@@ -223,14 +224,13 @@ python3 scripts/package-smoke.py
 ```bash
 python3 scripts/package-release.py
 (cd target && sha256sum -c SHA256SUMS.txt)
-7z t target/OrbitHub_0.1.0-dev_x64-setup.exe
-7z x -so target/OrbitHub_0.1.0-dev_x64-setup.exe OrbitHub.exe | cmp - target/x86_64-pc-windows-msvc/release/OrbitHub.exe
+version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+7z t "target/OrbitHub_${version}_x64-setup.exe"
+7z x -so "target/OrbitHub_${version}_x64-setup.exe" OrbitHub.exe | cmp - target/x86_64-pc-windows-msvc/release/OrbitHub.exe
 git diff --check
 ```
 
-NSIS 3.11 生成的安装包为 5,482,991 字节，低于 30 MB 目标。安装包和便携包校验通过，另用 Python zipfile 与 hashlib 逐项核对手测包的 SHA256SUMS.txt。三份程序与构建输出逐字节相同，程序 SHA256 为 `9a7c05c7fd06becf5e354747c6e254a156878bf73696c3640f6e34f2b8955715`。Windows CI、真机安装和行为、工作集与延迟均待验证。
-
-2026-12-22 复跑上述两组命令。340 项测试、格式、两端 Clippy、Windows x64 交叉编译、手测包与 NSIS 3.11 打包、校验及差异检查均通过。上游依赖的兼容性提示仍在。安装包 5,485,898 字节。三个包内程序逐字节一致，SHA256 为 `b8bc19658d316b667ea8555e3a0061489f4359f339e821a8046d41d23377d09d`。程序和安装包均包含新版 ICO 的 11 份图像数据。此次不能验证 Windows 原生交互和性能，重点复测见[本轮修复清单](PHASE-3D-SMOKE.md#本轮修复复测)。
+候选版本的校验值、构建结果和真机验收进度统一记录在 [Phase 4A](PHASE-4A.md)。
 
 需要单独回归旧探针时再运行以下命令，三步使用同一 CARGO_TARGET_DIR。
 
@@ -281,11 +281,7 @@ GPUI 0.2.2 的原生构建脚本仅在 Windows 主机生成 Release 着色器。
 
 ## 11. 决策变更流程
 
-1. 在 `DECISIONS.md` 追加一条 dated entry（新 ID 或 superseded 说明）。
-2. 写清原因、影响面、迁移、测试、发布影响。
-3. 更新相关 `docs/`。
-4. 如涉及架构/状态，更新 `docs/diagrams/` 并重生成 HTML。
-5. 不删除旧决策；保留历史。
+按 [Q-008](../DECISIONS.md#维护决策) 更新现行条款并保留变更记录。同步受影响的文档、测试和发布清单。只有架构或状态图语义改变时才重生成对应图表。
 
 ---
 
@@ -316,7 +312,7 @@ Issue 模板建议字段：目标、验收、平台、复现步骤、日志、�
 - NSIS per-user + 便携 ZIP；
 - 不签名 + SHA256 + SmartScreen 说明；
 - v0.2 才做自动更新；
-- tag `v*` 生成 draft release；
+- 推送 `v*` 标签触发构建，当前工作流仅上传构建产物，预发布由维护者手动创建；
 - 发布前跑完整手测矩阵。
 
 ---

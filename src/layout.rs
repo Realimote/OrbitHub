@@ -26,6 +26,16 @@ pub const RING_RADIUS_RATIO: f32 = 0.36;
 /// Windows' reference DPI. Per-monitor effective DPI is divided by this.
 pub const USER_DEFAULT_SCREEN_DPI: u32 = 96;
 
+/// Owner-drawn tray items use the pointer monitor's scale. Reserve a check
+/// gutter and trailing padding without clipping larger system fonts.
+pub fn tray_item_size(scale: f32, text_width: u32, text_height: u32) -> (u32, u32) {
+    let px = |n: f32| (n * scale).round() as u32;
+    (
+        px(172.).max(text_width + px(34.)),
+        px(26.).max(text_height + px(6.)),
+    )
+}
+
 /// Physical (device) pixel rectangle, as reported by Win32.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhysicalRect {
@@ -165,6 +175,14 @@ pub fn capsule_centers(diameter: f32, radius_ratio: f32) -> [(f32, f32); CAPSULE
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_is_compact_at_each_scale_and_expands_for_large_text() {
+        assert_eq!(tray_item_size(1., 132, 16), (172, 26));
+        assert_eq!(tray_item_size(1.5, 198, 24), (258, 39));
+        assert_eq!(tray_item_size(2., 264, 32), (344, 52));
+        assert_eq!(tray_item_size(1., 190, 25), (224, 31));
+    }
 
     fn work_area() -> PhysicalRect {
         // 1920x1080 primary monitor at 100% scale, 40 px taskbar at the bottom.

@@ -518,3 +518,33 @@ pub fn client_animations() -> bool {
             && enabled.as_bool()
     }
 }
+
+/// Run from a dedicated picker thread or the tray STA. Both the label and
+/// extension pattern are supplied by the application, never by the file.
+pub(crate) fn pick_file(hwnd: HWND, title: &'static str, pattern: &str) -> Option<Vec<u16>> {
+    use windows::core::PWSTR;
+    use windows::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_DONTADDTORECENT, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
+        OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+    let filter: Vec<u16> = format!("{pattern}\0{pattern}\0\0").encode_utf16().collect();
+    let mut buffer = vec![0; 32768];
+    let title = windows::core::HSTRING::from(crate::labels::label(title));
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: hwnd,
+        lpstrTitle: windows::core::PCWSTR(title.as_ptr()),
+        lpstrFilter: windows::core::PCWSTR(filter.as_ptr()),
+        lpstrFile: PWSTR(buffer.as_mut_ptr()),
+        nMaxFile: buffer.len() as u32,
+        Flags: OFN_DONTADDTORECENT | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    // SAFETY: the filter is double-NUL terminated and the output buffer lives
+    // until the dialog returns. Only the path is stored, never executed.
+    if !unsafe { GetOpenFileNameW(&mut dialog) }.as_bool() {
+        return None;
+    }
+    buffer.truncate(buffer.iter().position(|&c| c == 0)?);
+    Some(buffer)
+}

@@ -8,6 +8,7 @@ macro_rules! diagnostic {
 }
 
 mod activation;
+mod bookmarks;
 #[cfg(windows)]
 #[path = "platform/catalog.rs"]
 mod catalog;
@@ -64,6 +65,13 @@ mod runtime {
     };
     pub use wallpaper::Wallpaper;
     pub const PROBE: bool = false;
+    pub fn tray_colors() -> Option<[u32; 3]> {
+        let state = snapshot();
+        let theme = &state.config.settings.theme;
+        let system_dark =
+            theme.mode == data_logic::config::ThemeMode::System && crate::instance::system_dark();
+        Some(crate::theme::tray_colors(theme, system_dark))
+    }
     pub const CLASS: &str = "OrbitHub.Tray.1";
     pub struct Snapshot {
         pub config: Arc<Config>,
@@ -106,6 +114,24 @@ mod runtime {
     pub fn startup_error() -> bool {
         STARTUP_ERROR.load(std::sync::atomic::Ordering::Acquire)
     }
+    pub async fn browse_bookmarks(
+    ) -> Result<Option<Vec<bookmarks::Bookmark>>, bookmarks::ImportError> {
+        use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+        let (tx, rx) = flume::bounded(1);
+        std::thread::Builder::new()
+            .name("orbit-bookmark-picker".into())
+            .spawn(move || {
+                let result =
+                    platform::interop::pick_file(Default::default(), "pickHtml", "*.html;*.htm")
+                        .map(|wide| {
+                            bookmarks::read_html(&PathBuf::from(OsString::from_wide(&wide)))
+                        })
+                        .transpose();
+                let _ = tx.send(result);
+            })?;
+        rx.recv_async().await.map_err(std::io::Error::other)?
+    }
+
     pub async fn browse_game() -> Option<String> {
         let (tx, rx) = flume::bounded(1);
         std::thread::Builder::new()

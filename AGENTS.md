@@ -12,7 +12,7 @@ In this order:
 
 1. [`DECISIONS.md`](DECISIONS.md) — locked v1 (≡ v0.1.0) product decisions.
 2. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — runtime, modules, in-process interfaces, trust boundaries.
-3. [`docs/UX.md`](docs/UX.md) — six capsules, ring/list, search, settings.
+3. [`docs/UX.md`](docs/UX.md) — six capsules, radial navigation, search results, settings.
 4. [`docs/DATA-MODEL.md`](docs/DATA-MODEL.md) — config schema and validation.
 5. [`docs/SEARCH.md`](docs/SEARCH.md) — app index, providers, ranking.
 6. [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — phases, workflow, definition of done.
@@ -24,10 +24,10 @@ If a task conflicts with a locked decision, **stop and ask**; do not silently re
 
 ## 2. Project snapshot
 
-- Product: **Orbit Hub (环聚)**, a Windows 11 launcher with a radial ring and a KRunner-style list.
+- Product: **Orbit Hub (环聚)**, a Windows 11 launcher with a radial ring and grouped search results.
 - Repository: [Realimote/OrbitHub](https://github.com/Realimote/OrbitHub).
-- Status: Phase 3D merged. Windows 11 24H2 acceptance and the [Phase 4 plan](docs/ROADMAP.md#phase-4--加固) are next.
-- Target: Windows 11 23H2+ (24H2 / 25H2 tested), x64.
+- Status: Phase 3D development is closed. [Phase 4A](docs/PHASE-4A.md) is verifying the v0.2.0-alpha preview against the existing v1 scope.
+- Target: Windows 11 23H2+ (24H2 acceptance pending), x64.
 - Stack (A-007 locked, supersedes A-001): one non-elevated Rust binary using GPUI 0.2.2 and typed in-process Rust commands and events. Backend uses `windows`, serde, tokio, notify, reqwest and tracing.
 - Development packaging: NSIS per-user + portable ZIP, unsigned, SHA256, updater in v0.2.
 - License: MIT. **No external PRs before v0.1.0.**
@@ -74,10 +74,9 @@ src/
   state/                 session lock, tray, single instance
 docs/                    design and process docs
 docs/diagrams/           Archify JSON sources + generated interactive HTML
-docs/assets/             README screenshots
-docx/                    exported Word/PDF documents
+docs/assets/             application icons, ring illustration and diagram previews
 spikes/                  Regression probes
-  harness/               gpui-window, provider-icon, win-hook, retired tauri-window stub
+  harness/               gpui-window (including Win hook), provider-icon
 ```
 
 Do not create a second app or a local HTTP server. The architecture is one Rust process with typed in-process interfaces.
@@ -132,7 +131,7 @@ Do not:
 - Keep view state typed and testable. Use backend commands for platform work.
 - All user-facing strings go through i18n catalogs.
 - Use shared theme tokens for colors, radii and shadows.
-- Respect reduced motion. Disable idle breathing and stagger when requested.
+- Keep capsules stationary. Disable idle highlights and stagger for reduced motion.
 - Treat untrusted strings as text. URLs are http/https only in v1.
 
 ### Rust
@@ -234,7 +233,7 @@ Prioritize hook and window behavior before visual polish. Shared observations ca
 ## 12. Ambiguity and decision changes
 
 - If a requirement is missing, add an **Open question** to `docs/DEVELOPMENT.md` or ask the maintainer; do not guess silently.
-- If a locked decision must change, append a new dated entry to `DECISIONS.md` with the reason, impact, and migration. Update the diagrams/docs in the same change.
+- For an approved decision change, update the current rule and append a dated entry with the reason, impact and migration. Keep prior wording in Git history. Update affected docs and diagrams in the same change.
 - `pending-spike` entries must state the observable pass criterion and the product shape on failure; record the spike result in the same change.
 - Generated diagrams: edit `docs/diagrams/*.json`, then regenerate the HTML in `docs/diagrams/` with Archify. Do not hand-edit the HTML.
 - Never change the license or PR policy without an explicit maintainer decision.

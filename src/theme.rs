@@ -127,9 +127,31 @@ pub fn palette(theme: &ThemeSettings, dark_system: bool) -> Palette {
     }
 }
 
+pub fn tray_colors(theme: &ThemeSettings, system_dark: bool) -> [u32; 3] {
+    let c = palette(theme, system_dark).settings(false);
+    [c.surface, c.line, c.ink]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tray_tracks_explicit_and_system_modes() {
+        let mut theme = ThemeSettings::default();
+        let light = tray_colors(&theme, false);
+        let dark = tray_colors(&theme, true);
+        assert_ne!(light, dark);
+        for [bg, hover, ink] in [light, dark] {
+            assert_ne!(bg, hover);
+            assert_ne!(bg, ink);
+            assert_ne!(hover, ink);
+        }
+        theme.mode = ThemeMode::Light;
+        assert_eq!(tray_colors(&theme, true), light);
+        theme.mode = ThemeMode::Dark;
+        assert_eq!(tray_colors(&theme, false), dark);
+    }
+
     #[test]
     fn section_animation_respects_user_and_system_preferences() {
         for system in [false, true] {

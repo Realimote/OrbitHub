@@ -1,140 +1,71 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/orbit-hub-dark.svg">
-  <img src="docs/assets/orbit-hub-light.svg" width="96" height="96" alt="Orbit Hub icon">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/orbit-hub-dark.svg">
+    <img src="docs/assets/orbit-hub-light.svg" width="80" height="80" alt="Orbit Hub">
+  </picture>
+</p>
 
-# Orbit Hub (环聚)
+# Orbit Hub · 环聚
 
-**A radial launcher for Windows 11 — press Win, orbit to what you need.**
+A radial launcher for Windows 11. Press **Win** to bring up six shortcuts around your pointer. Pick a direction for something you use often, or start typing to find something by name.
 
-[Design decisions](DECISIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [UX](docs/UX.md) · [Roadmap](docs/ROADMAP.md) · [中文 README](README.zh.md)
+[简体中文](README.zh.md) · [Documentation](docs/README.md) · [Windows builds](https://github.com/Realimote/OrbitHub/actions/workflows/windows-build.yml) · [Roadmap](docs/ROADMAP.md)
 
-[Realimote/OrbitHub](https://github.com/Realimote/OrbitHub) · [GitHub Actions](https://github.com/Realimote/OrbitHub/actions) · [Release plan](docs/ROADMAP.md#phase-4--加固)
+> **0.2.0-alpha** targets Windows 11 23H2 or later on x64. The development packages are unsigned. [Windows 11 24H2 acceptance testing](docs/PHASE-4A.md) is still open.
 
-> **[Phase 4A](docs/PHASE-4A.md) is underway.** Search apps, files and saved sites from the ring. The web action requires an explicit selection. Per-user and portable builds are unsigned development artifacts. Windows 11 verification is pending.
+<p align="center">
+  <img src="docs/assets/orbit-hub-ring.svg" width="560" alt="Six numbered shortcuts around the pointer, with Applications highlighted at the lower right">
+  <br>
+  <em>Main ring illustration · Press 3 to browse apps.</em>
+</p>
 
-[Four prototype states](docs/assets/ring-phase3a.svg) · [Windows smoke test](docs/PHASE-3D-SMOKE.md)
+## Try the portable build
 
-**AI coding agents:** start with [`AGENTS.md`](AGENTS.md), then [`DECISIONS.md`](DECISIONS.md).
+In a successful Windows build, download and unpack the `OrbitHub-packages-x64` artifact. It contains the installer, portable ZIP and checksums.
 
-## Why another launcher?
+1. Check the portable ZIP against the `SHA256SUMS.txt` from the same build. Extract it to a writable folder and keep `portable.txt` beside `OrbitHub.exe`. Settings, cache and logs stay under `data\`.
+2. Run `OrbitHub.exe` as a standard user. By default Orbit Hub takes over **Win** and **Win+S**. Hold **Esc** during startup to keep the Windows shortcuts, or pause takeover from the tray.
+3. Open Settings from the tray. Add a project folder under Files, then show the launcher and press **1**. Select the folder and press **Enter** to open it.
 
-Most Windows launchers are list-first: type, fuzzy-match, Enter. Orbit Hub keeps that mode, but adds a **ring-first** mode that is faster with a mouse:
+For a per-user installation, exit Orbit Hub and run the matching `x64-setup.exe` installer. The installed app keeps its configuration in `%APPDATA%\OrbitHub`. See [packaging and upgrades](docs/RELEASE.md).
 
-- **Bare Win** opens the six-capsule ring: Files, Websites, Applications, Terminal, Search, Settings.
-- **Win+S** jumps straight into the Search overlay.
-- **Ring / List** are two renderers over the same backend. The List mode is KRunner-like (v0.2); the Ring mode is the signature view.
-- Apps, folders, websites, terminals, and systems settings all live in one curated model.
-- File search uses **Everything → Listary → Explorer**; no bundled NTFS index.
-- Bilingual (简体中文 / English), portable mode, per-item UAC, local-only logs.
+## Find your way around
 
-## Preview
+| To | Use |
+| --- | --- |
+| Show the ring | **Win**, **Alt+Space** if available, or **Show launcher** in the tray |
+| Browse shortcuts | **1** Files · **2** Websites · **3** Applications · **4** Terminal |
+| Search | **5**, **Win+S**, or type on the main ring |
+| Open Windows or Orbit Hub settings | **6**, then choose one of the two entries |
+| Select and open | Arrow keys and **Enter**, or click a target |
+| Go back or close | **Esc** |
 
-**App icon** · [SVG source](docs/assets/orbit-hub.svg) · [Windows ICO, 11 sizes](docs/assets/orbit-hub.ico)
+Use **Settings → Websites → Add from browser bookmarks (except Firefox)** to filter local Edge, Chrome, Brave and Vivaldi bookmarks. For Firefox, export your bookmarks to HTML, then choose **Add from Firefox bookmarks HTML** on the same page and open `bookmarks.html`. Select a site, review its name and URL, then save it to the ring.
 
-### Windows runtime architecture
+The second ring replaces the first in the same spot. You can rename shortcuts, change icons and reorder items in Settings. Appearance options include light and dark modes, a wallpaper accent and reduced motion. Screen reader compatibility is not guaranteed in v0.1.0.
 
-[![Orbit Hub Windows runtime architecture](docs/assets/orbit-hub-runtime.png)](docs/diagrams/orbit-hub-runtime.html)
+## What happens to a search?
 
-### Ring / search state machine
+Applications and saved sites are searched locally. File results come from a running Everything instance over IPC or from Listary’s local API. If neither is available, you can open a search in File Explorer. Orbit Hub never starts either service for you.
 
-[![Orbit Hub ring and search state machine](docs/assets/orbit-hub-state.png)](docs/diagrams/orbit-hub-state.html)
+The Web row opens your browser only when you select and activate it. If it is the only result, press **↓** first, then **Enter**. Website icons can be downloaded when you add or refresh a site. You can disable these downloads in Settings. There is no telemetry or crash reporting service.
 
-Both diagrams are standalone, interactive HTML: zoom, search, light/dark, and export.
+## Build on Linux
 
-## v1 (≡ v0.1.0) scope (planned)
+Orbit Hub runs as one Rust process with a GPUI interface. Set up [Rust, cargo-xwin and the packaging tools](docs/DEVELOPMENT.md#7-环境与工具), then run these commands from the repository root.
 
-- Six fixed top-level capsules; names and icons editable, order/count locked.
-- Ring mode: static six, cursor-centered, hover/click, 1–6, sub-ring rotation, Esc/Backspace/right-click back.
-- Search overlay: Apps / Files / Websites / Web, keyboard and mouse actions.
-- Launch: apps (.lnk, .exe, UWP), folders, URLs, terminal (cmd / PowerShell, normal/admin).
-- File search providers: Everything (IPC only) → Listary 7 (HTTP) → Explorer `search-ms:`.
-- Settings: General, Files, Websites, Applications, Terminal, Search, HotKeys, Appearance (minimal), About (minimal).
-- Config: versioned JSON, hot reload, import/export, portable mode.
-- Windows 11, x64, NSIS per-user installer + portable ZIP.
-- Simplified Chinese and English, switchable at runtime.
-
-## Not in v1
-
-Android, plugin system, AI/web search, clipboard history, window switcher, cloud sync, Microsoft Store, auto-update, touch gestures, third-party layout themes, Windows Search, Steam/Epic indexing, drag-to-ring, recent items / search history / pinning, List theme (v0.2), desktop blur (v0.2), Everything HTTP.
-
-See [DECISIONS.md](DECISIONS.md) and [docs/ROADMAP.md](docs/ROADMAP.md) for the full boundary and the v0.2 backlog.
-
-## Stack (A-007)
-
-| Layer | Choice |
-|---|---|
-| Process | Single non-elevated Rust executable |
-| UI | GPUI 0.2.2 |
-| Internal API | Typed Rust commands and events |
-| Backend | Rust (`windows` crate, serde, tokio, notify, reqwest, tracing) |
-| Target | Windows 11 23H2+ (24H2 / 25H2 tested), x64 |
-| Packaging | NSIS per-user + portable ZIP |
-
-The frontend never calls Win32 directly. All Windows work lives behind typed Rust commands and events. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
-## Documentation
-
-| Document | What it covers |
-|---|---|
-| [DECISIONS.md](DECISIONS.md) | Locked v1 decisions, accepted defaults, v0.2 backlog |
-| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Project development process, phases, AI workflow, definition of done |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Runtime model, modules, internal API, trust boundaries, failure modes |
-| [docs/UX.md](docs/UX.md) | Six capsules, ring/list behavior, search overlay, settings IA, motion |
-| [docs/DATA-MODEL.md](docs/DATA-MODEL.md) | Config schema, item types, paths, validation, migration |
-| [docs/SEARCH.md](docs/SEARCH.md) | App index, providers, ranking, result actions, diagnostics |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Phase 0 → v0.1 → v0.2 → Android |
-| [docs/TESTING.md](docs/TESTING.md) | Test pyramid, Windows manual matrix, CI gates |
-| [docs/RELEASE.md](docs/RELEASE.md) | Versioning, installers, signing, updater |
-| [docs/SECURITY.md](docs/SECURITY.md) | Threat model, hook safety, elevation, config execution |
-| [docs/GLOSSARY.md](docs/GLOSSARY.md) | Capsule, item, ring, provider, safe mode, token theme |
-| [docs/diagrams/](docs/diagrams/) | Archify JSON sources + generated interactive HTML for the two diagrams |
-
-> Detailed docs are currently Chinese-first. English translations will follow before the public launch.
-
-## Repository layout
-
-```text
-.
-├── AGENTS.md                  # AI coding agent instructions
-├── DECISIONS.md               # locked product decisions
-├── README.md / README.zh.md
-├── docs/
-│   ├── ARCHITECTURE.md
-│   ├── DEVELOPMENT.md
-│   ├── UX.md
-│   ├── DATA-MODEL.md
-│   ├── SEARCH.md
-│   ├── ROADMAP.md
-│   ├── TESTING.md
-│   ├── RELEASE.md
-│   ├── SECURITY.md
-│   ├── GLOSSARY.md
-│   ├── assets/
-│   └── diagrams/              # Archify JSON sources + generated HTML
-├── docx/                      # exported Word/PDF documents
-├── scripts/                   # Windows cross-builds, smoke and release packaging
-├── spikes/                    # Windows regression probes
-└── src/                       # Orbit Hub and pure logic in backend/
+```bash
+cargo test --locked --workspace
+python3 scripts/build-linux.py
+python3 scripts/package-release.py
 ```
 
-## Development status
+The last step requires Python 3.11+ and NSIS 3. It writes the installer, portable ZIP and checksums to `target/`. Verify hotkeys, focus and multi-monitor behavior on [Windows hardware](docs/TESTING.md#5-windows-手测矩阵).
 
-- **Phase 0 — design/docs:** complete (2026-10-26 review closed, 32 issues).
-- **Phase 1 closed on 2026-12-18.** The maintainer confirmed that Explorer opened once with results. The [handoff](docs/PHASE-1-CLOSEOUT.md) tracks remaining checks and reasons for deferral.
-- **Phase 2 verification continues.** The [config build](docs/PHASE-2-SMOKE.md) acquired focus 10/10 times. The 100-trigger run, recovery and performance checks remain open.
-- **Phase 3D has merged.** Next, verify search, launch and packaging with the [Windows 11 24H2 checklist](docs/PHASE-3D-SMOKE.md).
-- **[Phase 4](docs/ROADMAP.md#phase-4--加固)** covers native acceptance, performance measurement, UI refinement, recovery testing and release candidate validation.
-- **[v0.2 candidates](docs/ROADMAP.md#v02--backlog)** include the List layout, local backdrop blur and signed updates. Priorities are provisional.
+[Architecture](docs/ARCHITECTURE.md) · [Configuration](docs/DATA-MODEL.md) · [Search](docs/SEARCH.md) · [Security reports](SECURITY.md)
 
-Run `cargo test --locked --workspace` at the repository root. On Linux, use `python3 scripts/build-linux.py` and then `python3 scripts/package-smoke.py` for the portable smoke build. See the [toolchain and commands](docs/DEVELOPMENT.md#8-验证命令). Windows 11 24H2 is the manual runtime target.
+## Project
 
-[Maintainer guide to pushing a branch and running CI](docs/DEVELOPMENT.md#推送到-github)
+[MIT licensed](LICENSE). Issues and design feedback are welcome. [External pull requests](CONTRIBUTING.md) are closed until v0.1.0.
 
-## License and contributions
-
-MIT. **No external pull requests before v0.1.0.** Issues and design feedback are welcome. After v0.1.0, contributions will require the process in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Acknowledgements
-
-Inspired by the Orbit Launcher in [NyxNiri](https://github.com/matsuzaka-yuki/NyxNiri) (Niri + Noctalia V5). Orbit Hub is an independent Windows project, not affiliated with NyxNiri. Built with Rust and GPUI.
+The ring was inspired by the Orbit Launcher in [NyxNiri](https://github.com/matsuzaka-yuki/NyxNiri). Orbit Hub is an independent Windows project.

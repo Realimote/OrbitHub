@@ -7,7 +7,7 @@ use std::{
     mem::size_of,
     sync::{atomic::Ordering, Arc},
 };
-use windows::core::{implement, w, BOOL, PWSTR};
+use windows::core::{implement, BOOL, PWSTR};
 use windows::Win32::{
     Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, WPARAM},
     Globalization::{CompareStringOrdinal, CSTR_EQUAL},
@@ -24,10 +24,6 @@ use windows::Win32::{
     },
     UI::{
         Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
-        Controls::Dialogs::{
-            GetOpenFileNameW, OFN_DONTADDTORECENT, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
-            OFN_PATHMUSTEXIST, OPENFILENAMEW,
-        },
         Shell::{
             AppVisibility, IAppVisibility, IAppVisibilityEvents, IAppVisibilityEvents_Impl,
             MONITOR_APP_VISIBILITY,
@@ -342,24 +338,7 @@ fn same_path(a: &[u16], b: &[u16]) -> bool {
 
 /// Called on a dedicated thread in the app or on the probe tray STA.
 pub fn pick_game(hwnd: HWND) -> Option<Vec<u16>> {
-    let mut buffer = vec![0; 32768];
-    let title = windows::core::HSTRING::from(crate::labels::label("browseGame"));
-    let mut dialog = OPENFILENAMEW {
-        lStructSize: size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: hwnd,
-        lpstrTitle: windows::core::PCWSTR(title.as_ptr()),
-        lpstrFilter: w!("*.exe\0*.exe\0"),
-        lpstrFile: PWSTR(buffer.as_mut_ptr()),
-        nMaxFile: buffer.len() as u32,
-        Flags: OFN_DONTADDTORECENT | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
-        ..Default::default()
-    };
-    // SAFETY: the filter is double-NUL terminated and the output buffer lives
-    // until the dialog returns. Only the path is stored, never executed.
-    if !unsafe { GetOpenFileNameW(&mut dialog) }.as_bool() {
-        return None;
-    }
-    buffer.truncate(buffer.iter().position(|&c| c == 0)?);
+    let buffer = interop::pick_file(hwnd, "browseGame", "*.exe")?;
     let extension = buffer.get(buffer.len().checked_sub(4)?..)?;
     same_path(extension, &".exe".encode_utf16().collect::<Vec<_>>()).then_some(buffer)
 }

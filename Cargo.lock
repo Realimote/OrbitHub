@@ -2037,6 +2037,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "html5gum"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b3918b5f36d61861b757261da986b51be562c7a87ac4e531d4158e67e08bff72"
+
+[[package]]
 name = "http"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3119,11 +3125,12 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "orbit-hub"
-version = "0.1.0-dev"
+version = "0.2.0-alpha"
 dependencies = [
  "data-logic",
  "flume",
  "gpui",
+ "html5gum",
  "image",
  "material-colors",
  "notify",
@@ -4665,10 +4672,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c1bbb9f3c5c463a01705937a24fdabc5047929ac764b2d5b9cf681c1f5041ed5"
 
 [[package]]
-name = "tauri-window"
-version = "0.0.0"
-
-[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5450,10 +5453,6 @@ dependencies = [
  "rustix 0.38.44",
  "winsafe",
 ]
-
-[[package]]
-name = "win-hook"
-version = "0.0.0"
 
 [[package]]
 name = "winapi"

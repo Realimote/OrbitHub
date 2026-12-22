@@ -10,7 +10,7 @@
 - **v1 ≡ v0.1.0**（首个公开发布）；文档里的“v1 范围”指 v0.1.0。
 - v0.x 允许 breaking change；每次 breaking 在 CHANGELOG 标注。
 - `CHANGELOG.md` 用 Keep a Changelog；`Unreleased` → 版本日期。
-- tag：`v0.1.0`、`v0.2.0`。
+- 当前预览版为 `0.2.0-alpha`，对应标签 `v0.2.0-alpha`。预览编号独立于首版功能范围，未开放后续路线图功能。维护者 PR 合并并核对 CI 后，在对应的合并提交上创建标签。当前需手动创建 GitHub Release，勾选 Pre-release，上传同一构建的安装包、便携包和 SHA256SUMS.txt。
 
 ---
 
