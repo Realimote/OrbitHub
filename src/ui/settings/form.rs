@@ -1,5 +1,5 @@
 //! Dedicated detail page. Text stays local until the user saves.
-use super::{button, card, primary, style, Save, Settings};
+use super::{card, style, Save, Settings};
 use crate::{
     config::EditRequest,
     editor::{Action, Change},
@@ -25,16 +25,6 @@ pub(super) struct Form {
     new_window: bool,
     shell: Shell,
     delete: bool,
-}
-
-fn field(key: &'static str, input: &Entity<Input>) -> Div {
-    div()
-        .flex_none()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(div().text_sm().child(label(key)))
-        .child(input.clone())
 }
 
 fn optional(value: &str) -> Option<String> {
@@ -221,13 +211,28 @@ impl Form {
         !std::ptr::eq(self.base.as_ref(), config) && self.change(cx).conflicts(config)
     }
 
-    pub(super) fn render(&self, c: Palette, cx: &mut Context<Settings>) -> Div {
+    pub(super) fn render(
+        &self,
+        blocks: &style::Blocks,
+        c: Palette,
+        cx: &mut Context<Settings>,
+    ) -> Div {
         let title = if self.item.is_none() {
             "editCapsule"
         } else {
             "editItem"
         };
+        let field = |cx: &App, key: &'static str, input: &Entity<Input>| {
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(div().text_sm().child(label(key)))
+                .child(blocks.input(input, cx))
+        };
         let mut body = card(c, title).child(field(
+            cx,
             if self.item.is_none() {
                 "defaultName"
             } else {
@@ -241,7 +246,8 @@ impl Form {
                 for (i, id) in CategoryId::ALL.into_iter().enumerate() {
                     let key = id.default_icon();
                     icons = icons.child(
-                        button(("icon", i), self.icon.name.as_deref() == Some(key), c)
+                        blocks
+                            .button(("icon", i), self.icon.name.as_deref() == Some(key), c, cx)
                             .child(glyph(i, c.accent))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(f) = &mut this.form {
@@ -254,7 +260,8 @@ impl Form {
                     );
                 }
                 body = body.child(label("iconChoice")).child(icons).child(
-                    button("resetCapsule", false, c)
+                    blocks
+                        .button("resetCapsule", false, c, cx)
                         .child(label("resetCapsule"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(f) = &mut this.form {
@@ -268,17 +275,16 @@ impl Form {
                 );
             }
             Some(Item::Folder { .. }) => {
-                body = body.child(field("folderPath", &self.target)).child(toggle(
-                    "newWindow",
-                    self.new_window,
-                    c,
-                    cx,
-                    |f| f.new_window = !f.new_window,
-                ));
+                body = body
+                    .child(field(cx, "folderPath", &self.target))
+                    .child(toggle(blocks, "newWindow", self.new_window, c, cx, |f| {
+                        f.new_window = !f.new_window
+                    }));
             }
-            Some(Item::Url { .. }) => body = body.child(field("webAddress", &self.target)),
+            Some(Item::Url { .. }) => body = body.child(field(cx, "webAddress", &self.target)),
             Some(Item::App { target, aumid, .. }) => {
                 body = body.child(field(
+                    cx,
                     if target.is_none() && aumid.is_some() {
                         "aumid"
                     } else {
@@ -306,7 +312,8 @@ impl Form {
                         continue;
                     }
                     shells = shells.child(
-                        button(key, self.shell == shell, c)
+                        blocks
+                            .button(key, self.shell == shell, c, cx)
                             .child(label(key))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(f) = &mut this.form {
@@ -325,16 +332,17 @@ impl Form {
             Some(Item::App { .. } | Item::Command { .. })
         ) {
             body = body
-                .child(field("cwd", &self.cwd))
+                .child(field(cx, "cwd", &self.cwd))
                 .child(label("arguments"));
             for (i, arg) in self.args.iter().enumerate() {
                 body = body.child(
                     div()
                         .flex()
                         .gap_2()
-                        .child(div().flex_1().min_w_0().child(arg.clone()))
+                        .child(div().flex_1().min_w_0().child(blocks.input(arg, cx)))
                         .child(
-                            button(("removeArg", i), false, c)
+                            blocks
+                                .button(("removeArg", i), false, c, cx)
                                 .child(label("remove"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(f) = &mut this.form {
@@ -347,22 +355,27 @@ impl Form {
                         ),
                 );
             }
-            body =
-                body.child(button("addArg", false, c).child(label("addArg")).on_click(
-                    cx.listener(|this, _, w, cx| {
-                        if let Some(f) = &mut this.form {
-                            let arg = Input::new("", cx);
-                            w.focus(&arg.read(cx).focus);
-                            f.args.push(arg);
-                        }
-                        cx.notify();
-                    }),
-                ))
-                .child(toggle("admin", self.admin, c, cx, |f| f.admin = !f.admin));
+            body = body
+                .child(
+                    blocks
+                        .button("addArg", false, c, cx)
+                        .child(label("addArg"))
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            if let Some(f) = &mut this.form {
+                                let arg = Input::new("", cx);
+                                w.focus(&arg.read(cx).focus);
+                                f.args.push(arg);
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(toggle(blocks, "admin", self.admin, c, cx, |f| {
+                    f.admin = !f.admin
+                }));
         }
         if self.item.is_some() {
             body = body
-                .child(toggle("enabled", self.enabled, c, cx, |f| {
+                .child(toggle(blocks, "enabled", self.enabled, c, cx, |f| {
                     f.enabled = !f.enabled
                 }))
                 .child(
@@ -392,18 +405,21 @@ impl Form {
 }
 
 fn toggle(
+    blocks: &style::Blocks,
     key: &'static str,
     selected: bool,
     c: Palette,
     cx: &mut Context<Settings>,
     flip: fn(&mut Form),
 ) -> impl IntoElement {
-    style::toggle(key, selected, c).on_click(cx.listener(move |this, _, _, cx| {
-        if let Some(f) = &mut this.form {
-            flip(f);
-        }
-        cx.notify();
-    }))
+    blocks
+        .toggle(key, selected, true, c, cx)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(f) = &mut this.form {
+                flip(f);
+            }
+            cx.notify();
+        }))
 }
 
 impl Settings {
@@ -415,7 +431,8 @@ impl Settings {
         if form.delete {
             return row
                 .child(
-                    primary("confirmDelete", c)
+                    self.blocks
+                        .primary("confirmDelete", c, cx)
                         .child(label("confirmDelete"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(f) = &this.form {
@@ -437,7 +454,8 @@ impl Settings {
                         })),
                 )
                 .child(
-                    button("cancelDelete", false, c)
+                    self.blocks
+                        .button("cancelDelete", false, c, cx)
                         .child(label("cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(f) = &mut this.form {
@@ -449,17 +467,20 @@ impl Settings {
         }
         row = row
             .child(
-                primary("save", c)
+                self.blocks
+                    .primary("save", c, cx)
                     .child(label("save"))
                     .on_click(cx.listener(|this, _, _, cx| this.submit(false, cx))),
             )
             .child(
-                button("check", false, c)
+                self.blocks
+                    .button("check", false, c, cx)
                     .child(label("check"))
                     .on_click(cx.listener(|this, _, _, cx| this.submit(true, cx))),
             )
             .child(
-                button("cancel", false, c)
+                self.blocks
+                    .button("cancel", false, c, cx)
                     .child(label("cancel"))
                     .on_click(cx.listener(|this, _, w, cx| {
                         this.form = None;
@@ -470,7 +491,8 @@ impl Settings {
             );
         if form.item.is_some() {
             row = row.child(
-                button("testLaunch", false, c)
+                self.blocks
+                    .button("testLaunch", false, c, cx)
                     .when(form.admin, |d| d.child(glyph(9, c.accent)))
                     .child(label(if form.admin {
                         "testAdmin"
@@ -488,7 +510,8 @@ impl Settings {
                 .any(|cat| cat.items.iter().any(|item| item.id() == Some(id)))
             {
                 row = row.child(div().flex_1()).child(
-                    button("delete", false, c)
+                    self.blocks
+                        .button("delete", false, c, cx)
                         .child(label("delete"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(f) = &mut this.form {
@@ -540,7 +563,13 @@ impl Settings {
 
     fn submit(&mut self, check: bool, cx: &mut Context<Self>) {
         let Some(f) = &self.form else { return };
-        let patch = Arc::new(f.change(cx));
+        let mut change = f.change(cx);
+        if !check && self.picker.is_some() {
+            if let Action::Put(item) = change.action {
+                change.action = Action::Import(vec![*item]);
+            }
+        }
+        let patch = Arc::new(change);
         if check {
             self.save = Save::Feedback(match check_fields(&patch) {
                 Ok(true) => "duplicateTarget",

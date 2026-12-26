@@ -22,7 +22,7 @@
 - **Phase 1a — Linux spike 准备：完成（2026-11-22）。** `spikes/` 工作区三个纯逻辑 crate + 217 hermetic 单测，现已迁入根工作区。
 - **开发方式（A-004，2026-11-22 修订）：全部开发在 Linux**，用 `cargo-xwin` 交叉编译 / CI `windows-latest` 出 Windows 包；Windows 11 24H2 只作运行时/手测靶机（零工具链）。
 - **Phase 1b 已结案。** 选定 Rust + GPUI（A-007）。维护者已确认资源管理器只打开一次并显示结果。
-- **Phase 3D 开发已结束，Phase 4A 使用 v0.2.0-alpha 验收。** 产品已接入应用索引、搜索输入与结果、文件服务、网站图标、设置和打包。继续复测 [3C 外观与启动](PHASE-3C-SMOKE.md)，并在同一候选版本执行 Phase 4 原生行为和性能矩阵。
+- **Phase 3D 开发已结束，Phase 4A 使用 v0.3.0-alpha 验收。** 产品已接入应用索引、搜索输入与结果、文件服务、网站图标、设置和打包。继续复测 [3C 外观与启动](PHASE-3C-SMOKE.md)，并在同一候选版本执行 Phase 4 原生行为和性能矩阵。
 
 ---
 
@@ -60,7 +60,7 @@
 
 ### v0.2（不在 v1）
 
-自动更新、Windows Search sidecar、List 主题（含读屏逃生舱）、局部 Acrylic 模糊、favicon `<link>` 解析、条目拖拽排序、全拼、拖拽添加、recents/pin、Steam/Epic、token 主题包、每项浏览器、替代文件管理器、Playwright E2E、arm64。
+自动更新、Windows Search sidecar、List 主题（含读屏逃生舱）、局部 Acrylic 模糊、favicon `<link>` 解析、全拼、拖拽添加、recents/pin、Steam/Epic、token 主题包、每项浏览器、替代文件管理器、Playwright E2E、arm64。
 
 ### Android
 
@@ -113,9 +113,10 @@ SSH 地址为 `git@github.com:Realimote/OrbitHub.git`，HTTPS 地址为 `https:/
 以下示例从当前工作区新建预览版分支。按 [§8](#8-验证命令)验证改动，按实际范围调整暂存路径，检查差异并排除密钥、日志和构建产物。
 
 ```bash
-git switch -c release/v0.2.0-alpha
+git switch -c release/v0.3.0-alpha
 git add -u
-git add -- src/bookmarks.rs src/platform/tray/menu.rs docs/assets/orbit-hub-ring.svg spikes/harness/gpui-window/HOOK-LOG-TEMPLATE.md
+git add -- src/arrangement.rs src/import.rs src/platform/drag.rs src/platform/folders.rs src/ui/view/editing.rs
+git add -- scripts/smoke_report.py scripts/test_smoke_report.py docs/assets/orbit-hub-dynamic.svg
 git diff --cached --check
 git diff --cached --stat
 git diff --cached
@@ -124,7 +125,7 @@ git diff --cached
 核对后提交并推送当前分支。若远端已有同名分支且拒绝推送，先检查分叉提交，避免强制覆盖。
 
 ```bash
-git commit -m "chore(release): prepare v0.2.0-alpha for Phase 4 acceptance"
+git commit -m "chore(release): prepare v0.3.0-alpha for Phase 4 acceptance"
 git push -u origin HEAD
 ```
 
@@ -211,26 +212,28 @@ Do not: <v0.2 scope, telemetry, new deps, redesign>
 ```bash
 cargo fmt --all -- --check
 cargo test --locked --workspace
+python3 -B -m unittest discover -s scripts
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo xwin clippy --target x86_64-pc-windows-msvc --workspace --all-targets --all-features --locked -- -D warnings
 python3 scripts/build-linux.py
 python3 scripts/package-smoke.py
 ```
 
-[手测包](PHASE-3D-SMOKE.md)位于 target/OrbitHub-Phase3D-x64.zip。安装 NSIS 3 后可用 Python 3.11+ 运行 python3 scripts/package-release.py 生成[安装版、便携版和校验文件](RELEASE.md)。
+[手测包](PHASE-3D-SMOKE.md)位于 `target/packages/smoke/OrbitHub_Phase4A_x64-smoke.zip`。脚本从手测清单首行读取阶段号，清单文件名沿用历史路径。安装 NSIS 3 后可用 Python 3.11+ 运行 python3 scripts/package-release.py 生成[安装版、便携版和校验文件](RELEASE.md)。
 
 2026-12-21 在 Linux 上完成上述六步。工作区 336 项测试通过，格式、Linux 和 Windows 目标 Clippy 均通过。Windows x64 Release 构建成功。上游 GPUI 0.2.2 的浮点推断和 proc-macro-error2 的未来兼容性仍有提示。另执行以下命令检查未签名开发包。
 
 ```bash
 python3 scripts/package-release.py
-(cd target && sha256sum -c SHA256SUMS.txt)
 version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
-7z t "target/OrbitHub_${version}_x64-setup.exe"
-7z x -so "target/OrbitHub_${version}_x64-setup.exe" OrbitHub.exe | cmp - target/x86_64-pc-windows-msvc/release/OrbitHub.exe
+packages="target/packages/release/v${version}"
+(cd "$packages" && sha256sum -c SHA256SUMS.txt)
+7z t "$packages/OrbitHub_${version}_x64-setup.exe"
+7z x -so "$packages/OrbitHub_${version}_x64-setup.exe" OrbitHub.exe | cmp - target/x86_64-pc-windows-msvc/release/OrbitHub.exe
 git diff --check
 ```
 
-候选版本的校验值、构建结果和真机验收进度统一记录在 [Phase 4A](PHASE-4A.md)。
+候选版本的校验值、构建结果和真机验收进度统一记录在 [Phase 4A](PHASE-4A.md)。用 `python3 scripts/smoke_report.py /path/to/OrbitHub.log` 汇总每次运行的本地日志，采样方法和脚本测试见 [TESTING §6.1](TESTING.md#61-本地日志汇总)。
 
 需要单独回归旧探针时再运行以下命令，三步使用同一 CARGO_TARGET_DIR。
 

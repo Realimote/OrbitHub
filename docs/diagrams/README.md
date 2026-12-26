@@ -33,6 +33,10 @@ node "$ARCHIFY" finalize lifecycle \
 
 - 2026-12-16：用 Archify 3.3.0 更新运行时图的 Win 键路由、GPUI 视图与进程内 Rust 接口，重生成 文档索引预览图，showcase 四项校验通过。放行不产生窗口状态转移，生命周期图保持不变。
 
+- 2026-12-24：补充环侧编辑模式和托盘入口，生命周期图源按 Archify 3.3.0 要求升级至 schema 3。两图均通过 showcase 和 visual-check。
+
+- 2026-12-26 更新状态图。完成编辑回到原位普通主环，关闭主环再归还焦点。已用 Archify 重新生成 HTML 和预览图，检查明暗主题与两种视口。
+
 ## 编辑规则
 
 - 改语义/节点/连线 → 改 JSON，不直接改 HTML。

@@ -27,7 +27,7 @@ fn note(c: Palette, key: &'static str) -> Div {
     div().text_sm().text_color(rgb(c.muted)).child(label(key))
 }
 impl Settings {
-    fn switch(
+    pub(super) fn switch(
         &self,
         key: &'static str,
         enabled: bool,
@@ -36,9 +36,9 @@ impl Settings {
         locked: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
-        let control = style::toggle(key, enabled, c);
+        let control = self.blocks.toggle(key, enabled, !locked, c, cx);
         if locked {
-            return control.opacity(0.6);
+            return control;
         }
         let expected = Some(value.current(&runtime::snapshot().config.settings));
         control.on_click(
@@ -88,7 +88,8 @@ impl Settings {
         c: Palette,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
-        button(key, false, c)
+        self.blocks
+            .button(key, false, c, cx)
             .child(label(key))
             .on_click(cx.listener(move |this, _, _, cx| this.open(launch::Request::Link(url), cx)))
     }
@@ -147,7 +148,8 @@ impl Settings {
                         .flex_wrap()
                         .gap_2()
                         .child(
-                            button("logs", false, c)
+                            self.blocks
+                                .button("logs", false, c, cx)
                                 .child(label("logs"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(path) = runtime::log_dir() {
@@ -156,7 +158,8 @@ impl Settings {
                                 })),
                         )
                         .child(
-                            button("copyInfo", false, c)
+                            self.blocks
+                                .button("copyInfo", false, c, cx)
                                 .child(label("copyInfo"))
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
@@ -198,6 +201,61 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Div {
         let s = &settings.search;
+        if self.tool == Tool::Engine {
+            let engines = [
+                SearchEngine::Bing,
+                SearchEngine::Google,
+                SearchEngine::DuckDuckGo,
+                SearchEngine::Baidu,
+            ]
+            .map(|e| (crate::search::engine_key(e), Preference::Engine(e)));
+            return self.choices(c, settings, "engine", &engines, cx);
+        }
+        if self.tool == Tool::Index {
+            return div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    card(c, "catalog")
+                        .child(self.switch(
+                            "exclude",
+                            s.exclude_uninstall,
+                            Preference::Exclude(!s.exclude_uninstall),
+                            c,
+                            locked,
+                            cx,
+                        ))
+                        .child(
+                            self.blocks
+                                .action("refreshIndex", !locked, c, cx)
+                                .child(label("refreshIndex"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !matches!(this.save, Save::Pending | Save::Conflict(_)) {
+                                        this.save = Save::Feedback(if runtime::refresh_catalog() {
+                                            "queued"
+                                        } else {
+                                            "probeFailed"
+                                        });
+                                        cx.notify();
+                                    }
+                                })),
+                        )
+                        .child(note(c, "limits")),
+                )
+                .child(
+                    card(c, "websites")
+                        .child(self.switch(
+                            "favicons",
+                            s.favicons,
+                            Preference::Favicons(!s.favicons),
+                            c,
+                            locked,
+                            cx,
+                        ))
+                        .child(note(c, "faviconsHelp")),
+                );
+        }
         let flags = (s.everything.enabled, s.listary.enabled, s.listary.port);
         if self.search.tested != Some(flags) {
             self.test_providers(cx);
@@ -262,9 +320,10 @@ impl Settings {
                     .gap_2()
                     .flex_wrap()
                     .child(label("port"))
-                    .child(div().w(px(96.)).child(port.clone()))
+                    .child(div().w(px(96.)).child(self.blocks.input(&port, cx)))
                     .child(
-                        button("savePort", false, c)
+                        self.blocks
+                            .action("savePort", !disabled, c, cx)
                             .child(label("save"))
                             .when(!disabled, |d| {
                                 d.on_click(cx.listener(move |this, _, _, cx| {
@@ -289,7 +348,9 @@ impl Settings {
                             }),
                     )
                     .child(
-                        primary("testProviders", c)
+                        self.blocks
+                            .action("testProviders", !disabled, c, cx)
+                            .text_color(rgb(c.accent))
                             .child(label(if testing {
                                 "testingProviders"
                             } else {
@@ -302,57 +363,20 @@ impl Settings {
                             }),
                     ),
             )
+            .child(
+                self.blocks
+                    .action("resetPort", !locked, c, cx)
+                    .child(label("cancel"))
+                    .when(!locked, |d| {
+                        d.on_click(cx.listener(|this, _, w, cx| {
+                            this.search.port = None;
+                            this.save = Save::Idle;
+                            w.focus(&this.focus);
+                            cx.notify();
+                        }))
+                    }),
+            )
             .child(note(c, "explorerHelp"));
-        let engines = [
-            SearchEngine::Bing,
-            SearchEngine::Google,
-            SearchEngine::DuckDuckGo,
-            SearchEngine::Baidu,
-        ]
-        .map(|e| (crate::search::engine_key(e), Preference::Engine(e)));
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(self.choices(c, settings, "engine", &engines, cx))
-            .child(providers)
-            .child(
-                card(c, "catalog")
-                    .child(self.switch(
-                        "exclude",
-                        s.exclude_uninstall,
-                        Preference::Exclude(!s.exclude_uninstall),
-                        c,
-                        locked,
-                        cx,
-                    ))
-                    .child(
-                        button("refreshIndex", false, c)
-                            .child(label("refreshIndex"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !matches!(this.save, Save::Pending | Save::Conflict(_)) {
-                                    this.save = Save::Feedback(if runtime::refresh_catalog() {
-                                        "queued"
-                                    } else {
-                                        "probeFailed"
-                                    });
-                                    cx.notify();
-                                }
-                            })),
-                    )
-                    .child(note(c, "limits")),
-            )
-            .child(
-                card(c, "websites")
-                    .child(self.switch(
-                        "favicons",
-                        s.favicons,
-                        Preference::Favicons(!s.favicons),
-                        c,
-                        locked,
-                        cx,
-                    ))
-                    .child(note(c, "faviconsHelp")),
-            )
+        providers
     }
 }

@@ -39,11 +39,11 @@ pub fn tint(base: u32, accent: u32, amount: f32) -> Rgba {
 pub fn capsule(c: Palette, light: f32) -> Div {
     let top = Rgba {
         a: 0.98,
-        ..tint(c.surface, c.accent, 0.05 + 0.14 * light)
+        ..tint(c.surface, c.accent, 0.015 + 0.11 * light)
     };
     let bottom = Rgba {
         a: 0.96,
-        ..tint(c.surface, c.background, 0.32)
+        ..tint(c.surface, c.background, 0.52)
     };
     surface(c, false)
         .bg(linear_gradient(
@@ -59,6 +59,7 @@ pub struct Slot {
     pub center: (f32, f32),
     pub size: (f32, f32),
     pub light: f32,
+    pub arc: Option<ring::FocusArc>,
     pub guide: f32,
 }
 
@@ -69,6 +70,7 @@ pub fn track(
     sweep: Option<f32>,
     hub: Option<(f32, f32)>,
     glass: bool,
+    reveal: f32,
 ) -> impl IntoElement {
     canvas(
         |_, _, _| (),
@@ -79,6 +81,9 @@ pub fn track(
             };
             let arc =
                 |window: &mut Window, r, start: f32, len: f32, width: f32, color, alpha: u32| {
+                    if len <= 0. {
+                        return;
+                    }
                     let mut path = PathBuilder::stroke(px(width));
                     path.move_to(pos(start, r));
                     let n = (len * 30.).ceil() as usize;
@@ -89,8 +94,18 @@ pub fn track(
                         window.paint_path(p, rgba((color << 8) | alpha));
                     }
                 };
-            arc(window, radius, 0., TAU, 9., c.shadow, 14);
-            arc(window, radius, 0., TAU, 1.5, c.muted, 72);
+            // Two strokes meet at six o'clock. Use the reveal clock in both
+            // directions so reopening mid-close retraces the same contour.
+            let length = TAU * reveal * (2. - reveal);
+            let start = ring::angle(0) - length * 0.5;
+            arc(window, radius, start, length, 9., c.shadow, 14);
+            arc(window, radius, start, length, 1.5, c.muted, 72);
+            if reveal > 0. && reveal < 1. {
+                let tip = (length * 0.5).min(0.25 * (1. - reveal));
+                for a in [start, start + length - tip] {
+                    arc(window, radius, a, tip, 2.5, c.accent, 188);
+                }
+            }
             if let Some(a) = sweep {
                 let inner = radius - ring::SWEEP_INSET;
                 // One uniformly lit segment; its centre also drives the pill lights.
@@ -109,7 +124,7 @@ pub fn track(
                         .border_widths(px(2.))
                         .border_color(rgba((c.muted << 8) | 0x99)),
                 );
-                window.paint_quad(disc(2.5, rgba((c.ink << 8) | 0xc8)));
+                window.paint_quad(disc(2.5, rgb(c.mark)));
             }
             let span = if orbit.child {
                 (TAU / orbit.count.max(1) as f32 * 0.90).min(1.74)
@@ -121,12 +136,15 @@ pub fn track(
                 if light <= 0. {
                     continue;
                 }
-                let a = orbit.angle(i);
+                let (start, len) = slot
+                    .arc
+                    .unwrap_or_else(|| ring::FocusArc::at(orbit.angle(i)))
+                    .bounds(span);
                 arc(
                     window,
                     radius,
-                    a - span / 2.,
-                    span,
+                    start,
+                    len,
                     7.,
                     c.accent,
                     (38. * light) as u32,
@@ -134,8 +152,8 @@ pub fn track(
                 arc(
                     window,
                     radius,
-                    a - span / 2.,
-                    span,
+                    start,
+                    len,
                     2.5,
                     c.accent,
                     (230. * light) as u32,
@@ -149,23 +167,29 @@ pub fn track(
                     };
                     for band in 0..3 {
                         let t = band as f32;
+                        if slot.guide <= t / 3. {
+                            break;
+                        }
                         let mut dashes = PathBuilder::stroke(px(1. + t * 0.35));
                         for j in 0..4 {
                             let step = t * 4. + j as f32;
+                            if step / 12. >= slot.guide {
+                                break;
+                            }
                             dashes.move_to(at(step / 12.));
-                            dashes.line_to(at((step + 0.22 + 0.1 * t) / 12.));
+                            dashes.line_to(at(((step + 0.22 + 0.1 * t) / 12.).min(slot.guide)));
                         }
                         if let Ok(p) = dashes.build() {
                             window.paint_path(
                                 p,
-                                rgba((c.accent << 8) | ((80. + 54. * t) * slot.guide) as u32),
+                                rgba((c.accent << 8) | ((80. + 54. * t) * light) as u32),
                             );
                         }
                     }
-                    let dot = Bounds::new(at(1.) - point(px(2.), px(2.)), size(px(4.), px(4.)));
+                    let dot =
+                        Bounds::new(at(slot.guide) - point(px(2.), px(2.)), size(px(4.), px(4.)));
                     window.paint_quad(
-                        fill(dot, rgba((c.accent << 8) | (234. * slot.guide) as u32))
-                            .corner_radii(px(2.)),
+                        fill(dot, rgba((c.mark << 8) | (255. * light) as u32)).corner_radii(px(2.)),
                     );
                 }
             }
@@ -286,6 +310,22 @@ pub fn glyph(index: usize, color: u32) -> impl IntoElement {
                     ]);
                     line(&[(15., 4.), (16.5, 4.)]);
                 }
+                12 => line(&[
+                    (4., 18.),
+                    (4., 2.),
+                    (16., 2.),
+                    (16., 18.),
+                    (10., 14.),
+                    (4., 18.),
+                ]),
+                13 => {
+                    line(&oval(8., 8.));
+                    line(&[(8., 6.), (13., 10.), (8., 14.), (8., 6.)]);
+                }
+                14 => {
+                    line(&[(3., 10.), (17., 10.)]);
+                    line(&[(10., 3.), (10., 17.)]);
+                }
                 11 => line(&[(3.5, 10.), (8., 14.5), (16.5, 5.5)]),
                 10 => {
                     line(&[(16., 10.), (4., 10.)]);
@@ -326,4 +366,48 @@ pub fn glyph(index: usize, color: u32) -> impl IntoElement {
     )
     .size(px(20.))
     .flex_none()
+}
+
+/// Short strokes spaced uniformly along the two straights and semicircular caps.
+pub fn vacancy(c: Palette, width: f32, height: f32) -> impl IntoElement + gpui::Styled {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let radius = height / 2. - 1.;
+            let straight = width - height;
+            let arc = TAU * radius / 2.;
+            let perimeter = 2. * (straight + arc);
+            let position = |distance: f32| {
+                let second = distance >= straight + arc;
+                let s = distance % (straight + arc);
+                let (x, y) = if s < straight {
+                    (height / 2. + s, 1.)
+                } else {
+                    let a = (s - straight) / radius;
+                    (
+                        width - height / 2. + radius * a.sin(),
+                        height / 2. - radius * a.cos(),
+                    )
+                };
+                let (x, y) = if second {
+                    (width - x, height - y)
+                } else {
+                    (x, y)
+                };
+                bounds.origin + point(px(x), px(y))
+            };
+            let count = (perimeter / 9.).round() as usize;
+            let step = perimeter / count as f32;
+            let mut path = PathBuilder::stroke(px(1.7));
+            for i in 0..count {
+                path.move_to(position(step * i as f32));
+                for j in 1..=3 {
+                    path.line_to(position(step * (i as f32 + j as f32 * 0.2)));
+                }
+            }
+            if let Ok(path) = path.build() {
+                window.paint_path(path, rgb(c.accent));
+            }
+        },
+    )
 }

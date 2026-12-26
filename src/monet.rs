@@ -52,6 +52,7 @@ pub fn extract(source: impl BufRead + Seek) -> Option<Colors> {
         .as_u32(),
         ink: scheme.on_surface.as_u32(),
         accent: scheme.primary.as_u32(),
+        mark: scheme.tertiary.as_u32(),
         line: scheme.outline_variant.as_u32(),
         shadow: scheme.shadow.as_u32(),
         muted: scheme.on_surface_variant.as_u32(),

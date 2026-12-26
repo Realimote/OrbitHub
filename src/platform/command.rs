@@ -26,6 +26,7 @@ pub enum Command {
         confirmed: bool,
     },
     Deactivated,
+    OutsideClick,
     /// A category enters its page. None backs out one level.
     Navigate(Option<data_logic::config::CategoryId>),
     /// Windows accepted only part of a Start-mask batch. The key passed through.
@@ -42,8 +43,7 @@ pub enum Command {
     },
     /// Close the launcher.
     Close {
-        /// `true` restores the previously focused window (A-005). Outside clicks
-        /// deliberately pass focus to the clicked app instead.
+        /// A successful launch leaves focus with the new target.
         restore_focus: bool,
         /// Short reason recorded in the stderr trace.
         reason: &'static str,
@@ -56,6 +56,9 @@ pub enum Command {
     ConfigChanged,
     SetGameMode(bool),
     Settings,
+    /// Visible logical width beside the ring, within the fixed editor window. None finishes editing.
+    EditSize(Option<u16>),
+    DragImage(Option<crate::layout::DragImage>),
     /// Exit the process.
     Quit,
 }

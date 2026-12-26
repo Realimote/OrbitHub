@@ -39,7 +39,7 @@ windows = { version = "0.61", features = [
 
 [package]
 name = "orbit-hub"
-version = "0.2.0-alpha"
+version = "0.3.0-alpha"
 edition.workspace = true
 license.workspace = true
 publish = false

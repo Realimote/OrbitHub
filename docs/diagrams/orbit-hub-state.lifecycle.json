@@ -1,64 +1,45 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "diagram_type": "lifecycle",
   "meta": {
-    "title": "Orbit Hub 星环 / 搜索状态机",
+    "title": "Orbit Hub 星环、搜索与编辑",
     "locale": "zh-CN",
     "output": "docs/diagrams/orbit-hub-state.html",
     "quality_profile": "showcase"
   },
-  "lanes": [
-    {
-      "id": "main",
-      "label": "主流程"
-    },
-    {
-      "id": "sub",
-      "label": "子环"
-    },
-    {
-      "id": "terminal",
-      "label": "安全出口"
-    }
-  ],
   "states": [
     {
       "id": "idle",
       "type": "start",
       "label": "隐藏",
       "sublabel": "托盘常驻",
-      "lane": "main",
-      "col": 0,
       "step": "01",
-      "tag": "start"
+      "tag": "start",
+      "icon": "moon"
     },
     {
       "id": "mainring",
       "type": "active",
       "label": "主环",
-      "sublabel": "Ring / List · 六胶囊",
-      "lane": "main",
-      "col": 1,
+      "sublabel": "六个位置 · 数字直达",
       "step": "02",
-      "tag": "browse"
+      "tag": "browse",
+      "icon": "frontend"
     },
     {
       "id": "search",
       "type": "active",
       "label": "Search",
       "sublabel": "单输入 + 结果列表",
-      "lane": "main",
-      "col": 2,
       "step": "03",
-      "tag": "search"
+      "tag": "search",
+      "icon": "database"
     },
     {
       "id": "launching",
       "type": "waiting",
       "label": "启动中",
       "sublabel": "ShellExecuteEx / UAC",
-      "lane": "main",
-      "col": 3,
       "step": "04",
       "tag": "launch"
     },
@@ -67,8 +48,6 @@
       "type": "success",
       "label": "已收起",
       "sublabel": "启动完成 / 手动关闭",
-      "lane": "main",
-      "col": 4,
       "step": "05",
       "tag": "done"
     },
@@ -77,20 +56,26 @@
       "type": "active",
       "label": "子环",
       "sublabel": "Files / Websites / …",
-      "lane": "sub",
-      "col": 2,
       "step": "03a",
-      "tag": "browse"
+      "tag": "browse",
+      "icon": "briefcase"
     },
     {
       "id": "safe",
       "type": "failure",
       "label": "安全模式",
       "sublabel": "Win 接管停用",
-      "lane": "terminal",
-      "col": 0,
       "step": "!!",
       "tag": "failure"
+    },
+    {
+      "id": "edit",
+      "type": "active",
+      "label": "编辑模式",
+      "sublabel": "主副环排序 · 环侧设置",
+      "step": "03b",
+      "tag": "edit",
+      "icon": "decision"
     }
   ],
   "transitions": [
@@ -156,8 +141,7 @@
       "from": "mainring",
       "to": "done",
       "label": "关闭",
-      "variant": "dashed",
-      "route": "top-channel"
+      "variant": "dashed"
     },
     {
       "id": "main-to-safe",
@@ -171,8 +155,32 @@
       "from": "safe",
       "to": "idle",
       "label": "重启",
-      "variant": "dashed",
-      "route": "straight"
+      "variant": "dashed"
+    },
+    {
+      "id": "edit-settings",
+      "from": "subring",
+      "to": "edit",
+      "label": "环聚设置"
+    },
+    {
+      "id": "edit-main",
+      "from": "edit",
+      "to": "mainring",
+      "label": "完成或主环 Esc"
+    },
+    {
+      "id": "edit-direct",
+      "from": "idle",
+      "to": "edit",
+      "label": "托盘设置"
     }
+  ],
+  "mainPath": [
+    "idle",
+    "mainring",
+    "search",
+    "launching",
+    "done"
   ]
 }

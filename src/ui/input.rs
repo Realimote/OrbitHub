@@ -38,14 +38,18 @@ impl Input {
 
     fn key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
-        if self.line.mark.is_some() || k.modifiers.alt || k.modifiers.platform {
+        if self.line.mark.is_some() {
+            cx.stop_propagation();
+            return;
+        }
+        if k.modifiers.alt || k.modifiers.platform {
             return;
         }
         let shift = k.modifiers.shift;
-        if self.launcher
-            && ((self.line.text.is_empty()
+        if (k.modifiers.control && shift)
+            || (self.launcher
+                && self.line.text.is_empty()
                 && matches!(k.key.as_str(), "left" | "right" | "backspace"))
-                || (k.modifiers.control && shift && k.key == "c"))
         {
             return;
         }
@@ -163,9 +167,10 @@ impl EntityInputHandler for Input {
 
 impl Render for Input {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let glass = self.launcher
-            && crate::runtime::glass_enabled(&crate::runtime::snapshot().config.settings.theme);
-        let c = super::settings_colors(window, cx).capsule(glass);
+        let glass =
+            crate::runtime::glass_enabled(&crate::runtime::snapshot().config.settings.theme);
+        let c = super::colors(window, cx).capsule(glass);
+        let launcher = self.launcher;
         let entity = cx.entity();
         let focus = self.focus.clone();
         div()
@@ -175,7 +180,9 @@ impl Render for Input {
             .px_2()
             .flex()
             .items_center()
-            .bg(if glass {
+            .bg(if !launcher {
+                rgba(0)
+            } else if glass {
                 rgba((c.surface << 8) | 0x62)
             } else {
                 super::orbit::tint(c.surface, c.ink, 0.035)
@@ -186,7 +193,12 @@ impl Render for Input {
             .track_focus(&focus)
             .border_b_2()
             .focus(move |s| {
-                (if glass { s } else { s.bg(rgb(c.surface)) }).border_color(rgb(c.accent))
+                (if glass || !launcher {
+                    s
+                } else {
+                    s.bg(rgb(c.surface))
+                })
+                .border_color(rgb(c.accent))
             })
             .cursor_text()
             .on_key_down(cx.listener(Self::key))
@@ -213,7 +225,17 @@ impl Render for Input {
             .child(
                 div().w_full().overflow_hidden().child(
                     canvas(
-                        |_, _, _| (),
+                        {
+                            let field = focus.clone();
+                            move |bounds, w, _| {
+                                if !launcher && field.is_focused(w) {
+                                    let mut target = bounds.dilate(px(10.));
+                                    target.origin.y -= px(22.);
+                                    target.size.height += px(22.);
+                                    w.request_autoscroll(target);
+                                }
+                            }
+                        },
                         move |bounds, _, window, cx| {
                             window.handle_input(
                                 &focus,

@@ -269,13 +269,21 @@ fn blocked() -> bool {
 
 fn set_hotkeys(hwnd: HWND, enabled: bool) {
     let keys = runtime::hotkeys();
-    let desired = if enabled {
-        Action::ALL.map(|a| a.binding(&keys).0.and_then(Combo::parse))
+    let mut failures = 0u8;
+    let desired: [Option<Combo>; 4] = if enabled {
+        std::array::from_fn(|i| {
+            let combo = Action::ALL[i].binding(&keys).0.and_then(Combo::parse)?;
+            if combo.reserved() {
+                failures |= 1 << i;
+                None
+            } else {
+                Some(combo)
+            }
+        })
     } else {
         [None; 4]
     };
     let mut active = REGISTERED.get();
-    let mut failures = 0u8;
     // Release changed keys first so two actions can exchange bindings.
     for (i, slot) in active.iter_mut().enumerate() {
         if slot.is_some() && *slot != desired[i] {

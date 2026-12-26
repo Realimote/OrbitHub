@@ -43,22 +43,25 @@ pub enum Control {
     Search,
     Empty,
     Results,
+    Tool,
 }
 impl Control {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Hub,
         Self::Chip,
         Self::Search,
         Self::Empty,
         Self::Results,
+        Self::Tool,
     ];
     pub fn lens(self) -> Lens {
         let (w, h) = match self {
             Self::Hub => (28., 28.),
             Self::Chip => (38., 38.),
-            Self::Search => (436., 54.),
+            Self::Search => (ring::SEARCH_WIDTH, 54.),
             Self::Empty => (190., 58.),
-            Self::Results => (436., 180.),
+            Self::Results => (ring::SEARCH_WIDTH, 180.),
+            Self::Tool => (crate::layout::TOOL_WIDTH as f32, 42.),
         };
         Lens {
             half_width: w / 2.,

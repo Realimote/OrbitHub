@@ -76,11 +76,3 @@ fn colors(window: &Window, cx: &mut App) -> theme::Palette {
         .colors
         .map_or(base, |colors| colors[base.dark as usize])
 }
-
-fn settings_colors(window: &Window, cx: &mut App) -> theme::Palette {
-    let palette = colors(window, cx);
-    palette.settings(
-        cx.try_global::<Monet>()
-            .is_some_and(|state| state.colors.is_some()),
-    )
-}

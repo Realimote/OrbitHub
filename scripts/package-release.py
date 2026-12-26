@@ -10,9 +10,10 @@ from zipfile import ZIP_DEFLATED, ZipFile
 root = Path(__file__).resolve().parents[1]
 target = root / "target"
 version = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+dest = target / "packages" / "release" / f"v{version}"
 stem = f"OrbitHub_{version}_x64"
-setup = target / f"{stem}-setup.exe"
-portable = target / f"{stem}-portable.zip"
+setup = dest / f"{stem}-setup.exe"
+portable = dest / f"{stem}-portable.zip"
 exe = target / "x86_64-pc-windows-msvc/release/OrbitHub.exe"
 if not exe.is_file():
     raise SystemExit("Build OrbitHub.exe first")
@@ -23,6 +24,7 @@ if not compiler and os.name == "nt":
         compiler = str(candidate)
 if not compiler:
     raise SystemExit("NSIS 3 is required to package Orbit Hub")
+dest.mkdir(parents=True, exist_ok=True)
 flag = "/" if os.name == "nt" else "-"
 subprocess.run(
     [compiler, f"{flag}V2", f"{flag}DVERSION={version}", f"{flag}DPACKAGE={setup}",
@@ -38,5 +40,6 @@ with ZipFile(portable) as archive:
 if setup.read_bytes()[:2] != b"MZ":
     raise SystemExit("Invalid NSIS output")
 checksums = "".join(f"{sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in (setup, portable))
-(target / "SHA256SUMS.txt").write_text(checksums, encoding="ascii", newline="\n")
+(dest / "SHA256SUMS.txt").write_text(checksums, encoding="ascii", newline="\n")
+print(dest)
 print(checksums, end="")

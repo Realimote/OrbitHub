@@ -145,6 +145,7 @@ pub enum Preference {
     Mode(ThemeMode),
     Accent(ThemeAccent),
     LiquidGlass(bool),
+    EditorAlwaysOnTop(bool),
     GameMode(bool),
     Engine(SearchEngine),
     Everything(bool),
@@ -164,6 +165,7 @@ impl Preference {
             Self::Mode(_) => Self::Mode(settings.theme.mode),
             Self::Accent(_) => Self::Accent(settings.theme.accent),
             Self::GameMode(_) => Self::GameMode(settings.takeover.game_mode),
+            Self::EditorAlwaysOnTop(_) => Self::EditorAlwaysOnTop(settings.editor_always_on_top),
             Self::LiquidGlass(_) => Self::LiquidGlass(settings.theme.liquid_glass),
             Self::Engine(_) => Self::Engine(settings.search.engine),
             Self::Everything(_) => Self::Everything(settings.search.everything.enabled),
@@ -183,6 +185,7 @@ impl Preference {
             Self::Mode(value) => settings.theme.mode = value,
             Self::Accent(value) => settings.theme.accent = value,
             Self::GameMode(value) => settings.takeover.game_mode = value,
+            Self::EditorAlwaysOnTop(value) => settings.editor_always_on_top = value,
             Self::LiquidGlass(value) => settings.theme.liquid_glass = value,
             Self::Engine(value) => settings.search.engine = value,
             Self::Everything(value) => settings.search.everything.enabled = value,
@@ -218,6 +221,8 @@ pub enum EditRequest {
 pub enum EditError {
     #[error("setting changed on disk")]
     Conflict,
+    #[error("shortcut reserved by local controls")]
+    ReservedHotkey,
     #[error("configuration is unavailable")]
     Unavailable,
     #[error(transparent)]
@@ -384,6 +389,35 @@ mod tests {
             serde_json::to_value(&external.settings.theme)?["liquidGlass"],
             true
         );
+        Ok(())
+    }
+
+    #[test]
+    fn editor_topmost_defaults_on_and_round_trips_without_migration(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let paths = ConfigPaths::from_config_file(dir.path().join("config.json"));
+        let (initial, _) = startup(&paths)?;
+        let mut legacy = initial.to_json_value()?;
+        let settings = legacy["settings"].as_object_mut().unwrap();
+        assert_eq!(settings.remove("editorAlwaysOnTop"), Some(true.into()));
+        settings.insert("futureField".into(), 42.into());
+        fs::write(&paths.config_file, serde_json::to_vec(&legacy)?)?;
+        let (loaded, recovered) = startup(&paths)?;
+        assert!(!recovered && loaded.settings.editor_always_on_top);
+        let mut current = Arc::new(loaded);
+        let mut watch = Watch::default();
+        for enabled in [false, true] {
+            let value = Preference::EditorAlwaysOnTop(enabled);
+            let expected = value.current(&current.settings);
+            assert_eq!(expected, Preference::EditorAlwaysOnTop(!enabled));
+            current = watch.edit(&paths, Some(expected), value, &current)?;
+            let (restored, recovered) = startup(&paths)?;
+            assert!(!recovered);
+            assert_eq!(restored.settings.editor_always_on_top, enabled);
+            legacy["settings"]["editorAlwaysOnTop"] = enabled.into();
+            assert_eq!(restored.to_json_value()?, legacy);
+        }
         Ok(())
     }
 

@@ -509,10 +509,7 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
     .unwrap_or(false);
     if outside {
         with_context(|context| {
-            let _ = context.commands.try_send(Command::Close {
-                restore_focus: false,
-                reason: "outside click",
-            });
+            let _ = context.commands.try_send(Command::OutsideClick);
         });
     }
 

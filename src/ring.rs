@@ -9,6 +9,8 @@ use std::{
 pub const MID: f32 = RING_DIAMETER_LOGICAL / 2.;
 pub const RADIUS: f32 = RING_DIAMETER_LOGICAL * RING_RADIUS_RATIO;
 pub const LIMIT: usize = 8;
+pub const SEARCH_WIDTH: f32 = 436. * 0.92;
+pub const BACK_HIT_SIZE: f32 = 48.;
 
 const HALF_LIGHT: f32 = 0.5;
 const DIM_SECONDS: f32 = 0.10;
@@ -53,6 +55,21 @@ impl Reveal {
         }
     }
 
+    /// Inactive windows still animate during a passive exit or an edit session.
+    pub fn needs_frame(
+        &self,
+        progress: f32,
+        ring_active: bool,
+        active: bool,
+        editing: bool,
+    ) -> bool {
+        if self.closing {
+            progress > 0.
+        } else {
+            (active || editing) && (ring_active || progress < 1.)
+        }
+    }
+
     pub fn close(&mut self, now: Instant) -> Duration {
         self.from = self.progress(now);
         self.started = now;
@@ -76,6 +93,49 @@ impl Reveal {
 pub fn arrival(elapsed: f32, slot: usize) -> f32 {
     let t = ((elapsed - slot as f32 * CHILD_STAGGER) / 0.18).clamp(0., 1.);
     1. - (1. - t).powi(3)
+}
+
+/// A critically damped angular spring. Carry velocity through a change of
+/// direction and integrate analytically, even if a frame was skipped.
+#[derive(Clone, Copy, Debug)]
+pub struct FocusArc {
+    angle: f32,
+    velocity: f32,
+}
+
+impl FocusArc {
+    pub fn at(angle: f32) -> Self {
+        Self {
+            angle,
+            velocity: 0.,
+        }
+    }
+
+    pub fn advance(self, target: f32, dt: f32) -> Self {
+        const RATE: f32 = 42.;
+        let delta = self.angle - target;
+        let error = delta.sin().atan2(delta.cos());
+        let slope = self.velocity + RATE * error;
+        let decay = (-RATE * dt).exp();
+        let offset = (error + slope * dt) * decay;
+        let velocity = (self.velocity - RATE * slope * dt) * decay;
+        if offset.abs() < 0.0005 && velocity.abs() < 0.02 {
+            return Self::at(target);
+        }
+        Self {
+            angle: target + offset,
+            velocity,
+        }
+    }
+
+    /// The trailing edge lags slightly. At rest the arc is symmetric again.
+    pub fn bounds(self, span: f32) -> (f32, f32) {
+        let stretch = (self.velocity * 0.018).clamp(-0.45, 0.45);
+        (
+            self.angle - span * 0.5 - stretch.max(0.),
+            span + stretch.abs(),
+        )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -164,6 +224,12 @@ impl Orbit {
 pub struct SearchTransition(f32);
 
 impl SearchTransition {
+    /// Only a fully open search can pause the orbit clock. An immediate
+    /// reversal may still have an eased opacity of 1 on the first frame.
+    pub fn ring_active(&self, searching: bool) -> bool {
+        !searching || self.0 < 1.
+    }
+
     pub fn advance(&mut self, search: bool, dt: f32) -> f32 {
         let step = dt / 0.24;
         self.0 = (self.0 + if search { step } else { -step }).clamp(0., 1.);
@@ -173,13 +239,22 @@ impl SearchTransition {
 
 #[derive(Clone, Copy, Default)]
 pub struct Pill {
-    pub expansion: f32,
+    expansion: f32,
     // Independent of expansion so a fading pill can collapse immediately.
     light: f32,
     hold: f32,
 }
 
 impl Pill {
+    /// Keep the same reversible clock for the capsule and the ink stroke.
+    pub fn openness(self) -> f32 {
+        self.expansion * self.expansion * (3. - 2. * self.expansion)
+    }
+
+    pub fn reach(self) -> f32 {
+        1. - (1. - self.expansion).powi(3)
+    }
+
     pub fn advance(&mut self, focused: bool, dt: f32) {
         let step = dt / 0.14;
         if focused {
@@ -318,6 +393,12 @@ impl Children {
     }
 }
 
+/// Index 0 is the Windows action and 1 is the editor. Use this mapping
+/// both for the rendered caption and for the command sent by that position.
+pub fn settings_action(slot: usize, hub_first: bool) -> usize {
+    slot ^ usize::from(hub_first)
+}
+
 pub fn settings_names() -> [&'static str; 2] {
     [
         crate::labels::label("windowsSettings"),
@@ -341,6 +422,12 @@ pub fn entries(category: &Category) -> Vec<&str> {
 mod tests {
     use super::*;
     use crate::layout::capsule_centers;
+
+    #[test]
+    fn settings_slots_follow_the_same_order_as_the_actions() {
+        assert_eq!([0, 1].map(|i| settings_action(i, false)), [0, 1]);
+        assert_eq!([0, 1].map(|i| settings_action(i, true)), [1, 0]);
+    }
 
     #[test]
     fn captions_only_move_for_overflow_and_pause_at_both_ends() {
@@ -377,6 +464,18 @@ mod tests {
     }
 
     #[test]
+    fn inactive_editor_and_passive_exit_keep_frames_until_settled() {
+        let now = Instant::now();
+        let mut reveal = Reveal::new(now);
+        assert!(reveal.needs_frame(1., true, false, true));
+        assert!(!reveal.needs_frame(1., true, false, false));
+        assert!(!reveal.needs_frame(1., false, true, false));
+        reveal.close(now + Duration::from_secs(1));
+        assert!(reveal.needs_frame(0.5, false, false, false));
+        assert!(!reveal.needs_frame(0., true, false, false));
+    }
+
+    #[test]
     fn reveal_reverses_mid_flight_and_finishes_at_the_hide_deadline() {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
@@ -409,6 +508,29 @@ mod tests {
     }
 
     #[test]
+    fn search_and_back_geometry_fit_the_ring() {
+        assert_eq!(SEARCH_WIDTH.round(), 401.);
+        let (x, _) = hub_center(Some((2. * MID, MID)), true);
+        assert!(x - BACK_HIT_SIZE / 2. < MID);
+        assert!(x + BACK_HIT_SIZE / 2. < MID + 42.);
+    }
+
+    #[test]
+    fn leaving_idle_search_keeps_drawing_even_before_time_advances() {
+        let mut t = SearchTransition::default();
+        t.advance(true, 1.);
+        assert!(!t.ring_active(true));
+        for dt in [0., 0.000001] {
+            assert_eq!(t.advance(false, dt), 1.);
+            assert!(t.ring_active(false));
+        }
+        assert!(t.advance(false, 0.016) < 1.);
+        assert!(t.ring_active(true));
+        t.advance(true, 1.);
+        assert!(!t.ring_active(true));
+    }
+
+    #[test]
     fn search_transition_reverses_and_can_skip_motion() {
         let mut t = SearchTransition::default();
         assert_eq!(t.advance(false, 1.), 0.);
@@ -419,6 +541,52 @@ mod tests {
         assert_eq!(t.advance(true, 1.), 1.);
         assert_eq!(t.advance(false, 0.12), 0.5);
         assert_eq!(t.advance(false, 1.), 0.);
+    }
+
+    #[test]
+    fn focus_arc_crosses_the_seam_by_one_slot_and_settles() {
+        for (from, to, direction) in [(5, 0, 1.), (0, 5, -1.)] {
+            let arc = FocusArc::at(angle(from)).advance(angle(to), 0.035);
+            assert!(arc.velocity * direction > 0.);
+            assert!((angle(to) - arc.angle).abs() < TAU / 6.);
+            let (start, span) = arc.bounds(0.98);
+            assert!(span > 0.98 && span <= 1.43);
+            assert!((arc.angle - start - span / 2.) * direction > 0.);
+            let settled = arc.advance(angle(to), 0.4);
+            assert_eq!(settled.bounds(0.98), FocusArc::at(angle(to)).bounds(0.98));
+        }
+    }
+
+    #[test]
+    fn focus_retarget_preserves_velocity_and_is_frame_rate_independent() {
+        let first = FocusArc::at(angle(0)).advance(angle(2), 0.03);
+        let turn = first.advance(angle(5), 0.);
+        assert!((first.angle - turn.angle).sin().abs() < 1e-5);
+        assert_eq!(first.velocity, turn.velocity);
+        let mut fine = turn;
+        for _ in 0..8 {
+            fine = fine.advance(angle(5), 0.01);
+        }
+        let coarse = first.advance(angle(5), 0.08);
+        assert!((coarse.angle - fine.angle).abs() < 1e-5);
+        assert!((coarse.velocity - fine.velocity).abs() < 0.001);
+        assert!(fine.velocity < 0.);
+    }
+
+    #[test]
+    fn guide_leads_the_caption_and_both_reverse_without_moving_the_target() {
+        let mut pill = Pill::default();
+        pill.advance(true, 0.07);
+        let mid = (pill.openness(), pill.reach());
+        assert_eq!(mid, (0.5, 0.875));
+        pill.advance(true, 0.07);
+        assert_eq!((pill.openness(), pill.reach()), (1., 1.));
+        pill.advance(false, 0.07);
+        assert_eq!((pill.openness(), pill.reach()), mid);
+        pill.advance(false, 1.);
+        assert_eq!((pill.openness(), pill.reach()), (0., 0.));
+        pill.advance(true, 1.);
+        assert_eq!((pill.openness(), pill.reach()), (1., 1.));
     }
 
     #[test]

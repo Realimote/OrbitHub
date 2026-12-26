@@ -1,8 +1,8 @@
-use super::{button, card, primary, style, Save, Settings};
+use super::{card, style, Save, Settings};
 use crate::{
     config::EditRequest, editor::Hotkeys, labels::label, theme::Palette, ui::input::Input,
 };
-use gpui::{div, prelude::*, App, Context, Div, Entity, Window};
+use gpui::{div, prelude::*, App, Context, Div, Entity};
 
 pub(super) const NAMES: [&str; 4] = [
     "mainBinding",
@@ -20,12 +20,11 @@ pub(super) struct Keys {
     picker: Option<gpui::Task<()>>,
 }
 impl Keys {
-    fn open(base: Hotkeys, w: &mut Window, cx: &mut App) -> Self {
+    fn open(base: Hotkeys, cx: &mut App) -> Self {
         let bindings = base
             .bindings
             .each_ref()
             .map(|value| Input::new(value.as_deref().unwrap_or_default(), cx));
-        w.focus(&bindings[0].read(cx).focus);
         Self {
             win: base.win,
             search: base.search,
@@ -98,8 +97,8 @@ impl Settings {
                 ("winSearch", keys.search),
                 ("gameMode", keys.game_mode),
             ] {
-                body = body.child(style::toggle(key, active, c).on_click(cx.listener(
-                    move |this, _, _, cx| {
+                body = body.child(self.blocks.toggle(key, active, true, c, cx).on_click(
+                    cx.listener(move |this, _, _, cx| {
                         if let Some(k) = &mut this.keys {
                             if key == "tapWin" {
                                 k.win = !k.win;
@@ -110,8 +109,8 @@ impl Settings {
                             }
                         }
                         cx.notify();
-                    },
-                )));
+                    }),
+                ));
             }
             body = body.child(label("gameHelp"));
             for (i, input) in keys.games.iter().enumerate() {
@@ -120,9 +119,10 @@ impl Settings {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(div().flex_1().min_w_0().child(input.clone()))
+                        .child(div().flex_1().min_w_0().child(self.blocks.input(input, cx)))
                         .child(
-                            button(("removeGame", i), false, c)
+                            self.blocks
+                                .button(("removeGame", i), false, c, cx)
                                 .child(label("remove"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(keys) = &mut this.keys {
@@ -142,13 +142,14 @@ impl Settings {
                         .gap_2()
                         .flex_wrap()
                         .child(
-                            button("browseGame", false, c)
+                            self.blocks
+                                .action("browseGame", keys.picker.is_none(), c, cx)
                                 .child(label("browseGame"))
-                                .when(keys.picker.is_some(), |d| d.opacity(0.5))
                                 .on_click(cx.listener(|this, _, _, cx| this.browse_game(cx))),
                         )
                         .child(
-                            button("addGame", false, c)
+                            self.blocks
+                                .button("addGame", false, c, cx)
                                 .child(label("addGame"))
                                 .on_click(cx.listener(|this, _, w, cx| {
                                     if let Some(keys) = &mut this.keys {
@@ -169,11 +170,24 @@ impl Settings {
                         .flex_col()
                         .gap_1()
                         .child(label(key))
-                        .child(input.clone()),
+                        .child(self.blocks.input(input, cx))
+                        .when(
+                            data_logic::config::hotkey::Combo::parse(&input.read(cx).line.text)
+                                .is_some_and(|k| k.reserved()),
+                            |d| {
+                                d.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(gpui::rgb(c.accent))
+                                        .child(label("reservedCombo")),
+                                )
+                            },
+                        ),
                 );
             }
             body.child(
-                button("defaultKeys", false, c)
+                self.blocks
+                    .button("defaultKeys", false, c, cx)
                     .child(label("defaultKeys"))
                     .on_click(cx.listener(|this, _, w, cx| {
                         if let Some(k) = &mut this.keys {
@@ -181,7 +195,8 @@ impl Settings {
                             let mut defaults = Hotkeys::read(&Default::default());
                             defaults.games = k.value(cx).games;
                             defaults.game_mode = k.game_mode;
-                            *k = Keys::open(defaults, w, cx);
+                            w.focus(&this.focus);
+                            *k = Keys::open(defaults, cx);
                             k.base = base;
                             cx.notify();
                         }
@@ -214,10 +229,12 @@ impl Settings {
                 ));
             }
             body.child(
-                primary("editKeys", c)
+                self.blocks
+                    .primary("editKeys", c, cx)
                     .child(label("edit"))
                     .on_click(cx.listener(move |this, _, w, cx| {
-                        this.keys = Some(Keys::open(current.clone(), w, cx));
+                        w.focus(&this.focus);
+                        this.keys = Some(Keys::open(current.clone(), cx));
                         this.save = Save::Idle;
                         cx.notify();
                     })),
@@ -229,7 +246,8 @@ impl Settings {
             .flex()
             .gap_2()
             .child(
-                primary("save", c)
+                self.blocks
+                    .primary("save", c, cx)
                     .child(label("save"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(keys) = &this.keys {
@@ -238,7 +256,8 @@ impl Settings {
                     })),
             )
             .child(
-                button("cancel", false, c)
+                self.blocks
+                    .button("cancel", false, c, cx)
                     .child(label("cancel"))
                     .on_click(cx.listener(|this, _, w, cx| {
                         this.keys = None;

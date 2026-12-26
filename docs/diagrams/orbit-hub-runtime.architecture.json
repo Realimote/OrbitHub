@@ -42,7 +42,7 @@
       "id": "gpui",
       "type": "frontend",
       "label": "Launcher UI",
-      "sublabel": "GPUI · Ring 与设置窗口",
+      "sublabel": "GPUI · 星环、搜索与环侧编辑",
       "icon": "frontend",
       "pos": [
         370,

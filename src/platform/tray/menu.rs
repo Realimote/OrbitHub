@@ -5,23 +5,25 @@ use windows::Win32::{
     Foundation::{COLORREF, HWND, LPARAM, SIZE},
     Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL},
     Graphics::Gdi::{
-        CreateRoundRectRgn, CreateSolidBrush, DeleteObject, DrawTextW, FillRect, FillRgn, GetDC,
-        GetTextExtentPoint32W, ReleaseDC, SetBkMode, SetTextColor, DT_LEFT, DT_NOPREFIX,
-        DT_SINGLELINE, DT_VCENTER, HBRUSH, TRANSPARENT,
+        CreateFontIndirectW, CreateRoundRectRgn, CreateSolidBrush, DeleteObject, DrawTextW,
+        FillRect, FillRgn, GetDC, GetTextExtentPoint32W, ReleaseDC, SelectObject, SetBkMode,
+        SetTextColor, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, HBRUSH, HFONT, TRANSPARENT,
     },
     UI::{
         Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
         Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_CHECKED, ODS_SELECTED, ODT_MENU},
+        HiDpi::SystemParametersInfoForDpi,
         WindowsAndMessaging::{
             GetWindowThreadProcessId, SetMenuInfo, SetMenuItemInfoW, SystemParametersInfoW, HMENU,
-            MENUINFO, MENUITEMINFOW, MFT_OWNERDRAW, MIIM_FTYPE, MIM_BACKGROUND,
-            SPI_GETHIGHCONTRAST, WM_DRAWITEM, WM_MEASUREITEM,
+            MENUINFO, MENUITEMINFOW, MFT_OWNERDRAW, MIIM_FTYPE, MIM_BACKGROUND, NONCLIENTMETRICSW,
+            SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, WM_DRAWITEM, WM_MEASUREITEM,
         },
     },
 };
 
 struct Paint {
     entries: Vec<(usize, String)>,
+    font: HFONT,
     background: HBRUSH,
     selected: HBRUSH,
     ink: COLORREF,
@@ -35,6 +37,10 @@ thread_local! {
 
 impl Drop for Paint {
     fn drop(&mut self) {
+        // SAFETY: measurement and painting restore the original DC font.
+        unsafe {
+            let _ = DeleteObject(self.font.into());
+        }
         for brush in [self.background, self.selected] {
             if !brush.is_invalid() {
                 // SAFETY: owned solid brushes, released after DestroyMenu.
@@ -113,10 +119,29 @@ pub(super) fn apply(
         if contrast.dwFlags.contains(HCF_HIGHCONTRASTON) || ACTIVE.with(|s| s.borrow().is_some()) {
             return None;
         }
+        // The tray owner's default DC font can be substantially wider than
+        // the popup menu font. Measure and draw with the same monitor DPI.
+        let mut metrics = NONCLIENTMETRICSW {
+            cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
+            ..Default::default()
+        };
+        SystemParametersInfoForDpi(
+            SPI_GETNONCLIENTMETRICS.0,
+            metrics.cbSize,
+            Some((&raw mut metrics).cast()),
+            0,
+            (scale * crate::layout::USER_DEFAULT_SCREEN_DPI as f32).round() as u32,
+        )
+        .ok()?;
+        let font = CreateFontIndirectW(&metrics.lfMenuFont);
+        if font.is_invalid() {
+            return None;
+        }
         let dc = GetDC(Some(hwnd));
         let mut width = 0;
         let mut height = 0;
         if !dc.is_invalid() {
+            let original = SelectObject(dc, font.into());
             for (_, title) in &entries {
                 let mut size = SIZE::default();
                 if GetTextExtentPoint32W(dc, &title.encode_utf16().collect::<Vec<_>>(), &mut size)
@@ -126,10 +151,12 @@ pub(super) fn apply(
                     height = height.max(size.cy);
                 }
             }
+            SelectObject(dc, original);
             ReleaseDC(Some(hwnd), dc);
         }
         let paint = Paint {
             entries,
+            font,
             background: CreateSolidBrush(color(bg)),
             selected: CreateSolidBrush(color(hover)),
             ink: color(ink),
@@ -137,7 +164,8 @@ pub(super) fn apply(
             item_size: crate::layout::tray_item_size(scale, width as u32, height as u32),
             rounded: false,
         };
-        if paint.background.is_invalid() || paint.selected.is_invalid() {
+        if width == 0 || height == 0 || paint.background.is_invalid() || paint.selected.is_invalid()
+        {
             return None;
         }
         let info = MENUINFO {
@@ -221,6 +249,7 @@ pub(super) unsafe fn handle(msg: u32, param: LPARAM) -> bool {
                     }
                 }
             }
+            let original = SelectObject(d.hDC, p.font.into());
             let old_color = SetTextColor(d.hDC, p.ink);
             let old_mode = SetBkMode(d.hDC, TRANSPARENT);
             let flags = DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
@@ -236,6 +265,7 @@ pub(super) unsafe fn handle(msg: u32, param: LPARAM) -> bool {
                 &mut rect,
                 flags,
             );
+            SelectObject(d.hDC, original);
             SetTextColor(d.hDC, old_color);
             SetBkMode(
                 d.hDC,

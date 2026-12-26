@@ -15,9 +15,11 @@ pub(super) struct Search {
     shown: Option<Arc<Config>>,
     query: String,
     composing: bool,
+    pub(super) categories: search::Categories,
     results: Results,
     jobs: [Option<Task<()>>; 2],
     menu: bool,
+    first_file: Option<Instant>,
 }
 impl Search {
     pub(super) fn new(cx: &mut Context<RingView>) -> Self {
@@ -34,9 +36,11 @@ impl Search {
             shown: None,
             query: String::new(),
             composing: false,
+            categories: Default::default(),
             results: Results::default(),
             jobs: [None, None],
             menu: false,
+            first_file: None,
         }
     }
     pub(super) fn config_changed(&self, config: &Arc<Config>) -> bool {
@@ -52,7 +56,9 @@ impl Search {
         self.results.step(forward, group);
     }
     fn cancel(&mut self) {
+        self.categories = Default::default();
         self.results.clear();
+        self.first_file = None;
         self.jobs = [None, None];
         self.menu = false;
     }
@@ -117,6 +123,9 @@ impl RingView {
                             from_commit_us = committed.elapsed().as_micros() as u64,
                             "search batch"
                         );
+                        if i == 1 {
+                            view.search.first_file = Some(committed);
+                        }
                         view.search.results.merge(generation, rows);
                         view.search.jobs[i] = None;
                         cx.notify();
@@ -145,8 +154,23 @@ impl RingView {
     pub(super) fn search_key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         let m = k.modifiers;
-        if m.alt || m.platform {
+        if m.alt || m.platform || self.search.composing {
             return;
+        }
+        if self.search.empty() {
+            if self.search.categories.navigate(&k.key, m.control, m.shift) {
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            if !m.modified() && k.key == "enter" && !e.is_held {
+                if let Some(i) = self.search.categories.0.take() {
+                    self.enter(i, cx);
+                }
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
         }
         match (k.key.as_str(), m.control, m.shift) {
             ("up" | "down", false, false) => self.search.step(k.key == "down", false),
@@ -165,7 +189,10 @@ impl RingView {
         cx.notify();
     }
 
-    pub(super) fn result_panel(&self, c: Palette, glass: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn result_panel(&mut self, c: Palette, glass: bool, cx: &mut Context<Self>) -> Div {
+        // Only the first layout after the live file batch is eligible.
+        // Never count a later scroll to files initially below the fold.
+        let mut first_file = self.search.first_file.take();
         let s = &self.search;
         let selected = s.results.selected;
         let rows = &s.results.rows;
@@ -181,7 +208,7 @@ impl RingView {
         })
         .flex()
         .flex_col()
-        .w(px(436.))
+        .w(px(ring::SEARCH_WIDTH))
         .p_2()
         .gap_1()
         .rounded_xl()
@@ -215,6 +242,7 @@ impl RingView {
             };
             let active = i == selected && s.results.active().is_some();
             let generation = s.results.generation;
+            let menu_open = active && s.menu;
             let original = row.clone();
             let other = row.clone();
             let highlight = move |amount| gpui::Rgba {
@@ -238,7 +266,12 @@ impl RingView {
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        if generation == this.search.results.generation
+                        if menu_open {
+                            if this.search.results.matches_action(generation, &original) {
+                                this.search.menu = false;
+                                cx.notify();
+                            }
+                        } else if generation == this.search.results.generation
                             && this.search.results.rows.get(i) == Some(&original)
                         {
                             this.search.results.select(i);
@@ -260,7 +293,26 @@ impl RingView {
                         cx.notify();
                     }),
                 );
-            if active && s.menu {
+            if let Target::File(provider, _) = row.target {
+                if let Some(started) = first_file.take() {
+                    entry = entry.child(
+                        gpui::canvas(
+                            |_, _, _| (),
+                            move |_, _, _, _| {
+                                tracing::info!(
+                                    ?provider,
+                                    glass,
+                                    file_paint_us = started.elapsed().as_micros() as u64,
+                                    "first visible file"
+                                );
+                            },
+                        )
+                        .absolute()
+                        .size_full(),
+                    );
+                }
+            }
+            if menu_open {
                 for (action, key) in [
                     (Action::Open, "openResult"),
                     (Action::Parent, "openParent"),
@@ -268,6 +320,7 @@ impl RingView {
                     (Action::Copy, "copyResult"),
                 ] {
                     if row.supports(action) {
+                        let target = row.clone();
                         entry = entry.child(
                             div()
                                 .text_xs()
@@ -280,7 +333,14 @@ impl RingView {
                                     MouseButton::Left,
                                     cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
-                                        this.act(action, cx);
+                                        if this.search.menu
+                                            && this
+                                                .search
+                                                .results
+                                                .matches_action(generation, &target)
+                                        {
+                                            this.act(action, cx);
+                                        }
                                     }),
                                 )
                                 .child(label(key)),
@@ -294,7 +354,7 @@ impl RingView {
                             .w(px(3.))
                             .h(px(22.))
                             .rounded_full()
-                            .when(active, |d| d.bg(rgb(c.accent))),
+                            .when(active, |d| d.bg(rgb(c.mark))),
                     )
                     .child(
                         div()

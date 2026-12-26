@@ -10,6 +10,7 @@
 //! (A-004: this box is Linux; the exe is cross-compiled, not executed).
 
 pub mod command;
+mod drag;
 pub mod error;
 pub mod hook;
 pub mod interop;
@@ -196,7 +197,7 @@ struct Launcher {
     commands: flume::Sender<Command>,
     metrics: Metrics,
     page: Option<Page>,
-    closing: Option<Instant>,
+    closing: Option<crate::activation::Dismissal>,
 }
 
 impl Launcher {
@@ -317,6 +318,14 @@ impl Launcher {
         interop::keyboard_focus(self.hwnd)
     }
 
+    // A new trigger (including Settings) may arrive while a passive exit
+    // is animating or before GPUI has even delivered the activation change.
+    fn finish_deactivated_session(&mut self, cx: &AsyncApp) {
+        if self.page.is_some() && interop::foreground_window() != Some(self.hwnd) {
+            self.close(cx, false, "deactivated");
+        }
+    }
+
     fn switch_page(&mut self, cx: &mut AsyncApp, page: Page, source: &'static str) {
         let id = self.metrics.attempts;
         if !interop::keyboard_focus(self.hwnd) {
@@ -342,7 +351,9 @@ impl Launcher {
             self.notify(label("app"), label("failed"));
             return;
         }
-        self.closing = None;
+        if self.closing.take().is_some() {
+            self.shared.set_visible(true);
+        }
         self.page = Some(page);
         diagnostic!("gpui-window: id={id} page={page:?} source={source}");
     }
@@ -401,10 +412,13 @@ impl Launcher {
         diagnostic!("gpui-window: id={id} return=pending");
     }
 
-    /// Only deliberate dismissals retain focus during the short exit animation.
-    /// The controller remains free to handle focus loss or a fresh trigger.
-    fn dismiss(&mut self, cx: &mut AsyncApp, reason: &'static str) {
-        if self.page.is_none() || self.closing.is_some() {
+    /// An outside click and activation loss can arrive in either order.
+    fn dismiss(&mut self, cx: &mut AsyncApp, restore: bool, reason: &'static str) {
+        if let Some(pending) = &mut self.closing {
+            pending.restrict_focus(restore);
+            return;
+        }
+        if self.page.is_none() {
             return;
         }
         let duration = self.window.update(cx, |view, window, _| {
@@ -413,10 +427,10 @@ impl Launcher {
             Some(duration)
         });
         let Ok(Some(delay)) = duration else {
-            return self.close(cx, true, reason);
+            return self.close(cx, restore, reason);
         };
         let started = Instant::now();
-        self.closing = Some(started);
+        self.closing = Some(crate::activation::Dismissal::new(started, restore));
         let tx = self.commands.clone();
         let timer = cx.background_executor().timer(delay);
         cx.spawn(async move |_| {
@@ -454,26 +468,58 @@ async fn run_controller(
     commands: flume::Receiver<Command>,
 ) {
     let mut settings = settings::Session::default();
+    let mut surface: Option<drag::Surface> = None;
+    let mut editing: Option<layout::EditArea> = None;
     let mut last_mask_notice: Option<u64> = None;
     while let Ok(command) = commands.recv_async().await {
+        // Losing capture during a drag must also dismiss its topmost image.
+        let command = match command {
+            Command::Deactivated if editing.is_some() => Command::DragImage(None),
+            command => command,
+        };
         match command {
+            Command::Trigger {
+                kind: TriggerKind::Tray,
+                ..
+            }
+            | Command::Settings
+                if editing.is_some() =>
+            {
+                // Reactivate the same HWND without replaying GPUI's initial
+                // window placement or promoting an unpinned editor.
+                if !launcher
+                    .acquire_focus(
+                        cx,
+                        interop::foreground_window(),
+                        launcher.metrics.attempts,
+                        TriggerKind::Tray,
+                    )
+                    .await
+                {
+                    launcher.notify(label("focus"), label("fallback"));
+                }
+            }
+            Command::Trigger { .. }
+            | Command::Navigate(_)
+            | Command::Close { .. }
+            | Command::OutsideClick
+                if editing.is_some() =>
+            {
+                continue
+            }
             Command::Trigger { kind, started } => {
                 if launcher.shared.blocked(kind) {
                     diagnostic!("gpui-window: suppressed=policy source={kind:?}");
                     continue;
                 }
-                // The shell may already own the foreground while GPUI's
-                // deactivation notification is still queued behind this trigger.
-                if launcher.page.is_some() && interop::foreground_window() != Some(launcher.hwnd) {
-                    launcher.close(cx, false, "deactivated");
-                }
+                launcher.finish_deactivated_session(cx);
                 if let Some(page) = launcher.page {
                     if launcher.closing.is_some() {
                         launcher.switch_page(cx, Page::for_trigger(kind), kind.label());
                     } else if let Some(next) = page.trigger(kind) {
                         launcher.switch_page(cx, next, kind.label());
                     } else {
-                        launcher.dismiss(cx, "toggle");
+                        launcher.dismiss(cx, true, "toggle");
                     }
                     continue;
                 }
@@ -516,9 +562,10 @@ async fn run_controller(
                 };
                 diagnostic!("gpui-window: id={id} return={status}");
             }
+            Command::OutsideClick => launcher.dismiss(cx, false, "outside click"),
             Command::Deactivated => {
                 if interop::foreground_window() != Some(launcher.hwnd) {
-                    launcher.close(cx, false, "deactivated");
+                    launcher.dismiss(cx, false, "deactivated");
                 }
             }
             Command::Refreshed { source, lost } => {
@@ -557,20 +604,20 @@ async fn run_controller(
                 if let Some(next) = launcher.page.and_then(Page::back) {
                     launcher.switch_page(cx, next, "Escape");
                 } else {
-                    launcher.dismiss(cx, "escape");
+                    launcher.dismiss(cx, true, "escape");
                 }
             }
             Command::Close {
                 restore_focus: true,
                 reason,
-            } => launcher.dismiss(cx, reason),
+            } => launcher.dismiss(cx, true, reason),
             Command::Close {
                 restore_focus: false,
                 reason,
             } => launcher.close(cx, false, reason),
             Command::FinishClose { started, reason } => {
-                if launcher.closing == Some(started) {
-                    launcher.close(cx, true, reason);
+                if let Some(restore) = launcher.closing.as_ref().and_then(|d| d.finish(started)) {
+                    launcher.close(cx, restore, reason);
                 }
             }
             Command::SetGameMode(enabled) => {
@@ -583,13 +630,125 @@ async fn run_controller(
                 .detach();
             }
             Command::ConfigChanged => {
+                if editing.is_some() {
+                    if let Err(err) = interop::sync_editor_topmost(
+                        launcher.hwnd,
+                        crate::runtime::editor_always_on_top(),
+                    ) {
+                        diagnostic!(warn, "editor z-order update failed: {err}");
+                        launcher.notify(label("app"), label("editorTopmostFailed"));
+                    }
+                }
                 let _ = launcher.window.update(cx, |_, window, _| window.refresh());
                 settings.refresh(cx, tray::conflicts());
             }
+            Command::DragImage(image) => {
+                if let Some(image) = image.filter(|_| editing.is_some()) {
+                    if let Err(err) = drag::show(&mut surface, cx, launcher.window, image) {
+                        diagnostic!(warn, "drag image unavailable: {err}");
+                        let _ = launcher
+                            .window
+                            .update(cx, |view, _, cx| view.drag_failed(cx));
+                        if let Some(surface) = surface.take() {
+                            let _ = cx.update(|cx| surface.close(cx));
+                        }
+                    }
+                } else if let Some(surface) = &surface {
+                    surface.hide();
+                }
+            }
+            Command::EditSize(size) => {
+                let Some(area) = editing else { continue };
+                if let Some(width) = size {
+                    let bounds = area.bounds(width);
+                    if let Err(err) = interop::clip_editor(launcher.hwnd, area.window(), bounds) {
+                        diagnostic!(warn, "editor clip failed: {err}");
+                        launcher.notify(label("app"), label("failed"));
+                    } else {
+                        launcher.shared.set_rect(&bounds);
+                    }
+                } else {
+                    editing = None;
+                    if let Some(surface) = surface.take() {
+                        let _ = cx.update(|cx| surface.close(cx));
+                    }
+                    // Keep this activation (and its original focus return target).
+                    // The region is relative to the expanded HWND, so reset it too.
+                    let ring = area.bounds(0);
+                    if let Err(err) = interop::position_launcher(launcher.hwnd, &ring)
+                        .and_then(|()| interop::reveal_launcher_window(launcher.hwnd))
+                    {
+                        diagnostic!(warn, "restore ring failed: {err}");
+                        launcher.close(cx, true, "restore ring failed");
+                        launcher.notify(label("app"), label("failed"));
+                    } else {
+                        launcher.shared.set_rect(&ring);
+                        launcher.shared.set_visible(true);
+                        launcher.switch_page(cx, Page::Ring, "finished editing");
+                    }
+                }
+            }
             Command::Settings => {
-                launcher.close(cx, false, "settings");
-                if let Err(err) = settings.show(cx, tray::conflicts(), interop::client_animations())
-                {
+                if crate::runtime::PROBE {
+                    launcher.close(cx, false, "settings");
+                } else {
+                    launcher.finish_deactivated_session(cx);
+                    if launcher.page.is_none() {
+                        if interop::fullscreen() {
+                            continue;
+                        }
+                        let result = launcher.open(cx, TriggerKind::Tray, Instant::now()).await;
+                        launcher
+                            .metrics
+                            .record(TriggerKind::Tray, matches!(result, Ok(true)));
+                        if !matches!(result, Ok(true)) {
+                            if result.is_err() {
+                                launcher.notify(label("app"), label("failed"));
+                            }
+                            continue;
+                        }
+                    } else {
+                        launcher.switch_page(cx, Page::Ring, "edit");
+                        if launcher.page.is_none() {
+                            continue;
+                        }
+                    }
+                    let area = interop::window_physical_rect(launcher.hwnd).and_then(|r| {
+                        let monitor =
+                            interop::monitor_from_point(r.x + r.width / 2, r.y + r.height / 2);
+                        Ok(layout::EditArea::new(
+                            r,
+                            interop::monitor_work_area(monitor)?,
+                            interop::monitor_scale_factor(monitor)?,
+                        ))
+                    });
+                    let Ok(area) = area else {
+                        launcher.notify(label("app"), label("failed"));
+                        continue;
+                    };
+                    let window = area.window();
+                    if let Err(err) = interop::position_window(
+                        launcher.hwnd,
+                        &window,
+                        crate::runtime::editor_always_on_top(),
+                    ) {
+                        diagnostic!(warn, "editor placement failed: {err}");
+                        launcher.close(cx, true, "editor placement failed");
+                        launcher.notify(label("app"), label("failed"));
+                        continue;
+                    }
+                    editing = Some(area);
+                    let _ = launcher.commands.try_send(Command::EditSize(Some(0)));
+                }
+                if let Err(err) = settings.show(
+                    cx,
+                    tray::conflicts(),
+                    interop::client_animations(),
+                    launcher.window,
+                    editing,
+                ) {
+                    editing = None;
+                    launcher.close(cx, true, "settings error");
                     diagnostic!(warn, "gpui-window: settings_error={err}");
                     launcher.notify(
                         crate::labels::label("title"),

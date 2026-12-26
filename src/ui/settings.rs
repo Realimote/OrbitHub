@@ -5,7 +5,7 @@ mod keys;
 mod search;
 mod style;
 use super::orbit::{glyph, tint};
-use crate::editor::{self, Action, Change, Section};
+use crate::editor::{self, Action, Change, Tool};
 use crate::{
     config::{EditError, EditRequest, Preference},
     labels::{self, label},
@@ -16,122 +16,37 @@ use data_logic::config::{Config, IssueCode, Item};
 use data_logic::config::{ReducedMotion, ThemeAccent, ThemeMode};
 use form::Form;
 use gpui::{
-    div, prelude::*, px, rgb, size, AsyncApp, Bounds, Div, FocusHandle, FontWeight, KeyDownEvent,
-    Window, WindowBounds, WindowHandle, WindowOptions,
+    div, prelude::*, px, rgb, AsyncApp, Div, FocusHandle, FontWeight, Window, WindowHandle,
 };
 use std::{sync::Arc, time::Instant};
-use style::{button, card, primary};
+use style::{card, Blocks};
 
 #[derive(Default)]
-pub struct Session(Option<WindowHandle<Settings>>);
+pub struct Session(Option<WindowHandle<super::view::RingView>>);
 impl Session {
     pub fn refresh(&mut self, cx: &mut AsyncApp, conflicts: u8) {
         if let Some(handle) = self.0 {
-            let _ = handle.update(cx, |settings, window, cx| {
-                settings.conflicts = conflicts;
-                let latest = runtime::snapshot();
-                let changed = settings
-                    .form
-                    .as_ref()
-                    .is_some_and(|f| f.conflicts(&latest.config, cx))
-                    || settings
-                        .keys
-                        .as_ref()
-                        .is_some_and(|k| k.base != editor::Hotkeys::read(&latest.config.settings));
-                if changed
-                    && !matches!(settings.save, Save::Pending | Save::Conflict(_))
-                    && !settings.dirty(cx)
-                {
-                    settings.form = None;
-                    settings.keys = None;
-                    settings.save = Save::Idle;
-                    window.focus(&settings.focus);
-                }
-                window.set_window_title(label("title"));
-                cx.notify();
-            });
+            let _ = handle.update(cx, |view, _, cx| view.refresh_editor(conflicts, cx));
         }
     }
     pub fn show(
         &mut self,
         cx: &mut AsyncApp,
         conflicts: u8,
-        system_motion: bool,
+        _motion: bool,
+        handle: WindowHandle<super::view::RingView>,
+        area: Option<crate::layout::EditArea>,
     ) -> Result<(), String> {
-        if self.0.is_some_and(|handle| {
-            handle
-                .update(cx, |settings, window, cx| {
-                    settings.conflicts = conflicts;
-                    settings.system_motion = system_motion;
-                    cx.notify();
-                    window.activate_window();
-                })
-                .is_ok()
-        }) {
-            return Ok(());
-        }
-        let bounds = cx
-            .update(|app| Bounds::centered(None, size(px(890.), px(706.)), app))
-            .map_err(|e| e.to_string())?;
-        let options = WindowOptions {
-            window_min_size: Some(size(px(590.), px(400.))),
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            ..Default::default()
-        };
-        self.0 = Some(
-            cx.open_window(options, |window, app| {
-                window.set_window_title(label("title"));
-                app.new(|cx: &mut Context<Settings>| {
-                    let view = cx.weak_entity();
-                    window.on_window_should_close(cx, move |_, app| {
-                        view.update(app, |this, cx| {
-                            if matches!(this.save, Save::Pending) {
-                                return false;
-                            }
-                            if this.dirty(cx) {
-                                if !matches!(this.save, Save::Conflict(_)) {
-                                    this.save = Save::Feedback("unsaved");
-                                }
-                                cx.notify();
-                                return false;
-                            }
-                            true
-                        })
-                        .unwrap_or(true)
-                    });
-                    let focus = cx.focus_handle();
-                    window.focus(&focus);
-                    Settings {
-                        conflicts,
-                        focus,
-                        section: Section::General,
-                        system_motion,
-                        transition: None,
-                        save: Save::Idle,
-                        picker: None,
-                        form: None,
-                        keys: None,
-                        search: Default::default(),
-                    }
-                })
+        let area = area.ok_or("missing editor geometry")?;
+        handle
+            .update(cx, |view, window, cx| {
+                view.start_editor(area, conflicts, window, cx)
             })
-            .map_err(|e| e.to_string())?,
-        );
+            .map_err(|e| e.to_string())?;
+        self.0 = Some(handle);
         Ok(())
     }
 }
-
-const SECTIONS: [(&str, Section, usize, &str); 9] = [
-    ("general", Section::General, 5, "generalIntro"),
-    ("filesPage", Section::Files, 0, "filesIntro"),
-    ("websitesPage", Section::Websites, 1, "websitesIntro"),
-    ("appsPage", Section::Applications, 2, "appsIntro"),
-    ("terminalPage", Section::Terminal, 3, "terminalIntro"),
-    ("search", Section::Search, 4, "searchIntro"),
-    ("hotkeys", Section::Hotkeys, 6, "keysIntro"),
-    ("appearance", Section::Appearance, 7, "appearanceIntro"),
-    ("about", Section::About, 8, "aboutIntro"),
-];
 
 fn issue_label(code: IssueCode) -> &'static str {
     match code {
@@ -154,12 +69,14 @@ enum Save {
     Feedback(&'static str),
 }
 
-struct Settings {
+pub(super) struct Settings {
     conflicts: u8,
-    focus: FocusHandle,
-    section: Section,
+    pub(super) focus: FocusHandle,
+    blocks: Blocks,
+    scroll: gpui::ScrollHandle,
+    tool: Tool,
+    transition: Instant,
     system_motion: bool,
-    transition: Option<(Section, Instant)>,
     save: Save,
     picker: Option<apps::Picker>,
     form: Option<Form>,
@@ -168,8 +85,121 @@ struct Settings {
 }
 
 impl Settings {
+    pub(super) fn new(conflicts: u8, system_motion: bool, cx: &mut Context<Self>) -> Self {
+        Self {
+            conflicts,
+            system_motion,
+            focus: cx.focus_handle(),
+            blocks: Blocks::new(),
+            scroll: gpui::ScrollHandle::new(),
+            tool: Tool::Language,
+            transition: Instant::now(),
+            save: Save::Idle,
+            picker: None,
+            form: None,
+            keys: None,
+            search: Default::default(),
+        }
+    }
+
+    pub(super) fn refresh(&mut self, conflicts: u8, cx: &mut Context<Self>) {
+        self.conflicts = conflicts;
+        let snapshot = runtime::snapshot();
+        if !self.locked(cx)
+            && (self
+                .form
+                .as_ref()
+                .is_some_and(|f| f.conflicts(&snapshot.config, cx))
+                || self
+                    .keys
+                    .as_ref()
+                    .is_some_and(|k| k.base != editor::Hotkeys::read(&snapshot.config.settings)))
+        {
+            self.form = None;
+            self.keys = None;
+            self.save = Save::Idle;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn locked(&self, cx: &gpui::App) -> bool {
+        matches!(self.save, Save::Pending | Save::Testing | Save::Conflict(_)) || self.dirty(cx)
+    }
+
+    pub(super) fn select(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        if tool != self.tool && !self.locked(cx) {
+            self.form = None;
+            self.keys = None;
+            self.picker = None;
+            self.search.port = None;
+            self.scroll = gpui::ScrollHandle::new();
+            self.tool = tool;
+            self.transition = Instant::now();
+            self.save = Save::Idle;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn back_button(&self, c: Palette, cx: &gpui::App) -> gpui::Stateful<Div> {
+        self.blocks.action("return-ring", !self.locked(cx), c, cx)
+    }
+
+    pub(super) fn restore_focus(&self, w: &mut Window) {
+        if let Some(last) = self.blocks.navigation.borrow().restore() {
+            w.focus(last);
+        } else if !self.blocks.pending {
+            w.focus(&self.focus);
+            w.focus_next();
+        }
+    }
+
+    pub(super) fn navigate(&self, key: &str, w: &mut Window, cx: &gpui::App) -> bool {
+        let map = self.blocks.navigation.borrow();
+        if let Some(next) = w.focused(cx).and_then(|f| map.navigate(&f, key)) {
+            w.focus(next);
+            return true;
+        }
+        false
+    }
+
+    fn source(&self) -> Option<(apps::Source, &'static str, &'static str)> {
+        match self.tool {
+            Tool::Folders => Some((apps::Source::Folders, "pickFolders", "foldersHelp")),
+            Tool::Detected => Some((apps::Source::Apps, "pickApp", "pickerHelp")),
+            Tool::Browsers => Some((apps::Source::Profiles, "pickBookmark", "bookmarkHelp")),
+            Tool::Firefox => Some((apps::Source::Html, "pickHtml", "htmlHelp")),
+            _ => None,
+        }
+    }
+
+    pub(super) fn activate(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        w.focus(&self.focus);
+        if self.locked(cx) || self.form.is_some() || self.keys.is_some() || self.picker.is_some() {
+            return;
+        }
+        if let Some(id) = self.tool.add_category() {
+            let base = runtime::snapshot().config.clone();
+            self.form = Some(Form::open(
+                base.clone(),
+                &base.categories[id as usize],
+                editor::new_item(id),
+                w,
+                cx,
+            ));
+            self.save = Save::Idle;
+        } else if let Some((source, _, _)) = self.source() {
+            self.open_picker(source, w, cx);
+        }
+        cx.notify();
+    }
+
     fn dirty(&self, cx: &gpui::App) -> bool {
-        self.form.as_ref().is_some_and(|f| f.dirty(cx))
+        self.search
+            .port
+            .as_ref()
+            .is_some_and(|(port, input)| input.read(cx).line.text != port.to_string())
+            || self.picker.as_ref().is_some_and(apps::Picker::dirty)
+            || self.form.as_ref().is_some_and(|f| f.dirty(cx))
             || self.keys.as_ref().is_some_and(|k| k.base != k.value(cx))
     }
 
@@ -195,6 +225,7 @@ impl Settings {
                         }
                         view.form = None;
                         view.keys = None;
+                        view.picker = None;
                         if let EditRequest::Change { patch, .. } = req {
                             if let Action::Put(item) = &patch.action {
                                 if let Item::Url { id, .. } = item.as_ref() {
@@ -211,7 +242,9 @@ impl Settings {
                                     }
                                 }
                             }
-                            if patch.duplicate(&runtime::snapshot().config) {
+                            if let Action::Import(drafts) = &patch.action {
+                                apps::import_feedback(patch.category, drafts, cx)
+                            } else if patch.duplicate(&runtime::snapshot().config) {
                                 Save::Feedback("duplicateTarget")
                             } else {
                                 Save::Feedback("saved")
@@ -238,6 +271,7 @@ impl Settings {
                             overwrite: true,
                         })
                     }
+                    (_, Err(EditError::ReservedHotkey)) => Save::Feedback("reservedCombo"),
                     (_, Err(EditError::Save(error))) => Save::Feedback(
                         error
                             .validation_issues()
@@ -261,16 +295,17 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Div {
         let mut row = div().flex().max_w_full().flex_wrap().gap(px(6.));
+        let locked = matches!(self.save, Save::Pending | Save::Conflict(_));
         for &(key, value) in values {
             let current = value.current(settings);
-            let mut option = button(key, current == value, c);
+            let mut option = self.blocks.choice(key, current == value, !locked, c, cx);
             if let Preference::Accent(accent) = value {
-                let color = crate::theme::accent_color(accent, c.dark);
+                let sample = crate::theme::preset(accent, c.dark);
                 let chosen = current == value;
                 option = option
                     .flex_col()
                     .gap_1()
-                    .w(px(72.))
+                    .w(gpui::relative(0.31))
                     .h(px(66.))
                     .px_1()
                     .text_xs()
@@ -279,16 +314,16 @@ impl Settings {
                             .w(px(46.))
                             .h(px(28.))
                             .rounded(px(crate::theme::CONTROL_RADIUS))
-                            .bg(rgb(color))
+                            .bg(rgb(sample.accent))
+                            .border_2()
+                            .border_color(rgb(sample.surface))
                             .flex()
                             .justify_center()
                             .items_center()
-                            .when(chosen, |d| d.child(glyph(11, c.surface))),
+                            .when(chosen, |d| d.child(glyph(11, sample.surface))),
                     );
             }
-            if matches!(self.save, Save::Pending | Save::Conflict(_)) {
-                option = option.opacity(0.65);
-            } else if current != value {
+            if !locked && current != value {
                 option = option.on_click(cx.listener(move |this, _, _, cx| {
                     this.edit(
                         EditRequest::Set {
@@ -310,10 +345,8 @@ impl Settings {
                 Some(state) if state.from_engine => "monetEngine",
                 _ => "monetHint",
             };
-            let mut follow = style::toggle("monet", active, c);
-            if matches!(self.save, Save::Pending | Save::Conflict(_)) {
-                follow = follow.opacity(0.65);
-            } else {
+            let mut follow = self.blocks.toggle("monet", active, !locked, c, cx);
+            if !locked {
                 let expected = Preference::Accent(settings.theme.accent);
                 follow = follow.on_click(cx.listener(move |this, _, _, cx| {
                     let value = Preference::Accent(if active {
@@ -330,7 +363,7 @@ impl Settings {
                     );
                 }));
             }
-            return card(c, title).child(row).child(
+            return card(c, title).child(row.w_full().justify_between()).child(
                 div()
                     .border_t_1()
                     .border_color(rgb(c.line))
@@ -350,7 +383,15 @@ impl Settings {
             .flex_wrap()
             .items_center()
             .justify_between()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(label(title)))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .when(
+                        values.iter().any(|(key, _)| self.blocks.active(*key)),
+                        |d| d.text_color(rgb(c.accent)),
+                    )
+                    .child(label(title)),
+            )
             .child(row)
     }
 }
@@ -358,100 +399,27 @@ impl Settings {
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use Preference::{Accent, Language, Mode, Motion};
-        let c = super::settings_colors(window, cx);
+        let c = super::colors(window, cx);
         let state = runtime::snapshot();
         let settings = &state.config.settings;
-        let mut sidebar = div()
-            .id("sidebar")
-            .overflow_y_scroll()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(3.))
-            .px_2()
-            .py_2()
-            .w(px(if window.viewport_size().width < px(720.) {
-                164.
-            } else {
-                208.
-            }))
-            .h_full()
-            .bg(rgb(c.background))
-            .child(style::brand(c));
+        let c = c.capsule(runtime::glass_enabled(&settings.theme));
+        self.blocks.navigation.borrow_mut().begin(self.tool);
+        let focused = window.focused(cx);
+        // A move changes the row position without changing its UUID or focus.
+        let reveal = focused != self.blocks.focused
+            || (self.blocks.pending && !matches!(self.save, Save::Pending));
+        self.blocks.focused = focused;
+        let blocked = matches!(self.save, Save::Pending);
+        self.blocks.pending = blocked;
         let editing = self.form.is_some() || self.keys.is_some();
-        // Leaving a shortcut form also cancels its pending overwrite choice.
-        // A submitted write must finish before we can open a different draft.
-        let busy = matches!(self.save, Save::Pending)
-            || (!editing && matches!(self.save, Save::Conflict(_)));
-        let locked = editing || busy;
+        let locked = editing || matches!(self.save, Save::Pending | Save::Conflict(_));
         let motion =
             crate::theme::motion_enabled(settings.theme.reduced_motion, self.system_motion);
-        let progress = self.transition.map_or(1., |(_, start)| {
-            crate::theme::section_progress(start.elapsed(), motion)
-        });
+        let progress = crate::theme::section_progress(self.transition.elapsed(), motion);
         if progress < 1. {
             window.request_animation_frame();
-        } else {
-            self.transition = None;
         }
-        for (key, section, icon, _) in SECTIONS {
-            if matches!(section, Section::Files | Section::Search) {
-                sidebar = sidebar.child(
-                    div()
-                        .mt_3()
-                        .mb_1()
-                        .px_3()
-                        .text_xs()
-                        .text_color(rgb(c.muted))
-                        .child(label(if section == Section::Files {
-                            "navShortcuts"
-                        } else {
-                            "navPreferences"
-                        })),
-                );
-            }
-            let selected = self.section == section;
-            let weight = if selected {
-                progress
-            } else if self.transition.is_some_and(|(old, _)| old == section) {
-                1. - progress
-            } else {
-                0.
-            };
-            let can_switch = self.section.can_switch(section, editing, busy);
-            sidebar = sidebar.child(
-                style::nav(key, icon, selected, weight, c)
-                    .when(!selected && !can_switch, |d| d.opacity(0.55))
-                    .when(can_switch, |d| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
-                            this.transition = motion.then(|| (this.section, Instant::now()));
-                            this.form = None;
-                            this.picker = None;
-                            this.search.port = None;
-                            this.section = section;
-                            if section == Section::Search {
-                                this.test_providers(cx);
-                            }
-                            this.save = Save::Idle;
-                            cx.notify();
-                        }))
-                    }),
-            );
-        }
-        sidebar = sidebar.child(div().flex_1()).child(
-            div()
-                .px_2()
-                .py_3()
-                .flex()
-                .items_center()
-                .gap_2()
-                .text_xs()
-                .text_color(rgb(c.muted))
-                .child(div().size(px(6.)).rounded_full().bg(rgb(c.accent)))
-                .child(label("preview"))
-                .child(env!("CARGO_PKG_VERSION")),
-        );
-        let (heading, _, _, intro) = SECTIONS[self.section as usize];
+        let heading = self.tool.label();
         let conflict = match &self.save {
             Save::Conflict(req) => Some(req.clone()),
             Save::Pending => None,
@@ -478,22 +446,18 @@ impl Render for Settings {
                 Save::Failed => "saveFailed",
                 Save::Feedback(key) => key,
                 _ if state.recovered => "recovered",
-                _ if self
-                    .picker
-                    .as_ref()
-                    .is_some_and(|p| p.source == apps::Source::Html) =>
-                {
-                    "htmlHelp"
-                }
-                _ if self.picker.is_some() && self.section == Section::Websites => "bookmarkHelp",
-                _ if self.picker.is_some() => "pickerHelp",
                 _ if editing => "draftHelp",
-                _ if self.section == Section::Hotkeys => "comboHelp",
-                _ if self.section == Section::General || self.section == Section::Appearance => {
+                _ if self.picker.is_some() => self.source().map_or("listHelp", |(_, _, help)| help),
+                _ if self.tool == Tool::Hotkeys => "comboHelp",
+                _ if matches!(
+                    self.tool,
+                    Tool::Language | Tool::Startup | Tool::Appearance | Tool::Engine | Tool::Index
+                ) =>
+                {
                     "autoSave"
                 }
-                _ if self.section == Section::Search => "searchSave",
-                _ if self.section == Section::About => "aboutIntro",
+                _ if self.tool == Tool::Providers => "searchSave",
+                _ if self.tool == Tool::About => "aboutIntro",
                 _ => "listHelp",
             }
         };
@@ -502,100 +466,87 @@ impl Render for Settings {
             .flex()
             .flex_col()
             .gap_2()
-            .px_6()
+            .px_3()
             .py_3()
             .border_t_1()
             .border_color(rgb(c.line))
-            .bg(rgb(c.background))
             .child(
                 div()
                     .text_xs()
                     .text_color(rgb(c.muted))
                     .child(label(status)),
             );
-        let blocked = matches!(self.save, Save::Pending);
         if let Some(req) = conflict {
-            footer =
-                footer.child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(button("reload", false, c).child(label("reload")).on_click(
-                            cx.listener(|this, _, _, cx| this.edit(EditRequest::Reload, cx)),
-                        ))
-                        .child(
-                            button("overwrite", true, c)
-                                .child(label("overwrite"))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let latest = match &req {
-                                        EditRequest::Change { patch, .. }
-                                            if matches!(
-                                                patch.action,
-                                                Action::Put(_) | Action::Capsule { .. }
-                                            ) =>
-                                        {
-                                            this.form.as_ref().map(|f| EditRequest::Change {
-                                                patch: Arc::new(f.change(cx)),
-                                                overwrite: true,
-                                            })
-                                        }
-                                        EditRequest::Hotkeys { .. } => {
-                                            this.keys.as_ref().map(|k| k.request(true, cx))
-                                        }
-                                        _ => None,
-                                    };
-                                    this.edit(latest.unwrap_or_else(|| req.clone()), cx);
-                                })),
-                        ),
-                );
+            footer = footer.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        self.blocks
+                            .button("reload", false, c, cx)
+                            .child(label("reload"))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.edit(EditRequest::Reload, cx)),
+                            ),
+                    )
+                    .child(
+                        self.blocks
+                            .button("overwrite", true, c, cx)
+                            .child(label("overwrite"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let latest = match &req {
+                                    EditRequest::Change { patch, .. }
+                                        if matches!(
+                                            patch.action,
+                                            Action::Put(_) | Action::Capsule { .. }
+                                        ) =>
+                                    {
+                                        this.form.as_ref().map(|f| EditRequest::Change {
+                                            patch: Arc::new(f.change(cx)),
+                                            overwrite: true,
+                                        })
+                                    }
+                                    EditRequest::Hotkeys { .. } => {
+                                        this.keys.as_ref().map(|k| k.request(true, cx))
+                                    }
+                                    _ => None,
+                                };
+                                this.edit(latest.unwrap_or_else(|| req.clone()), cx);
+                            })),
+                    ),
+            );
         } else if self.keys.is_some() && !matches!(self.save, Save::Pending) {
             footer = footer.child(self.key_actions(c, cx));
         } else if let Some(f) = &self.form {
             footer = footer.child(self.form_actions(f, c, cx));
+        } else if let Some(picker) = self.picker.as_ref().filter(|_| !blocked) {
+            footer = footer.child(picker.actions(&self.blocks, c, cx));
         }
+        let content = if self.picker.is_some() && self.form.is_none() {
+            "picker"
+        } else if editing {
+            "draft"
+        } else {
+            "panel"
+        };
         let mut panel = div()
-            .id((
-                "panel",
-                if self.picker.is_some() {
-                    SECTIONS.len() + 1
-                } else if editing {
-                    SECTIONS.len()
-                } else {
-                    self.section as usize
-                },
-            ))
+            .id((content, self.tool as usize))
             .flex_1()
             .min_h_0()
-            .opacity(0.35 + 0.65 * progress)
-            .top(px(8. * (1. - progress)))
+            .opacity(0.55 + 0.45 * progress)
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .gap_2()
-            .px(px(if window.viewport_size().width < px(720.) {
-                14.
-            } else {
-                28.
-            }))
-            .py_5()
+            .px_3()
+            .py_3()
             .child(
                 div()
                     .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .mb_2()
-                    .child(
-                        div()
-                            .text_size(px(28.))
-                            .line_height(px(38.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(label(heading)),
-                    )
-                    .when(!editing || self.section.shortcut(), |d| {
-                        let help = if editing { "shortcutDraftHelp" } else { intro };
-                        d.child(div().text_sm().text_color(rgb(c.muted)).child(label(help)))
-                    }),
+                    .text_size(px(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(label(heading)),
             );
         for (i, action) in data_logic::config::hotkey::Action::ALL
             .into_iter()
@@ -603,24 +554,34 @@ impl Render for Settings {
         {
             if self.conflicts & (1 << i) != 0 {
                 let (combo, _) = action.binding(&settings.hotkeys);
+                let advice = if combo
+                    .and_then(data_logic::config::hotkey::Combo::parse)
+                    .is_some_and(|c| c.reserved())
+                {
+                    "reservedCombo"
+                } else {
+                    "alternatives"
+                };
                 panel = panel.child(div().text_color(rgb(c.accent)).child(format!(
                     "{} · {} · {} · {}",
                     label("conflict"),
                     label(keys::NAMES[i]),
                     combo.unwrap_or_default(),
-                    label("alternatives")
+                    label(advice)
                 )));
             }
         }
-        if blocked && editing {
-            panel = panel.child(label("saving"));
+        if (blocked && editing)
+            || (self.picker.is_some() && matches!(self.save, Save::Pending | Save::Conflict(_)))
+        {
+            panel = panel.child(label(status));
         } else if let Some(form) = &self.form {
-            panel = panel.child(form.render(c, cx));
-        } else if let Some(picker) = &self.picker {
-            panel = panel.child(picker.render(c, cx));
+            panel = panel.child(form.render(&self.blocks, c, cx));
+        } else if let Some(picker) = &mut self.picker {
+            panel = panel.child(picker.render(&self.blocks, c, motion, window, cx));
         } else {
-            match self.section {
-                Section::General => {
+            match self.tool {
+                Tool::Language => {
                     panel = panel.child(self.choices(
                         c,
                         settings,
@@ -632,56 +593,16 @@ impl Render for Settings {
                         ],
                         cx,
                     ));
+                }
+                Tool::Startup => {
                     panel = panel.child(self.startup(settings, c, locked, cx));
-                    let mut capsules = card(c, "capsules").gap_1();
-                    for (i, category) in state.config.categories.iter().enumerate() {
-                        capsules = capsules.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .border_t_1()
-                                .border_color(tint(c.line, c.surface, 0.45))
-                                .pt_2()
-                                .child(style::tile(c, super::orbit::category_icon(category, i)))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .truncate()
-                                        .child(labels::category(category).to_owned()),
-                                )
-                                .child(style::keycap(c, (i + 1).to_string()))
-                                .child(button(("capsule", i), false, c).child(label("edit")).when(
-                                    !locked,
-                                    |d| {
-                                        let base = state.config.clone();
-                                        d.on_click(cx.listener(move |this, _, w, cx| {
-                                            this.form = Some(Form::open(
-                                                base.clone(),
-                                                &base.categories[i],
-                                                None,
-                                                w,
-                                                cx,
-                                            ));
-                                            this.save = Save::Idle;
-                                            cx.notify();
-                                        }))
-                                    },
-                                )),
-                        );
-                    }
-                    panel = panel.child(capsules);
                 }
-                Section::Search => panel = panel.child(self.search_page(settings, c, locked, cx)),
-                Section::About => panel = panel.child(self.about(c, cx)),
-                Section::Hotkeys => {
-                    panel = panel.child(self.keys_page(editor::Hotkeys::read(settings), c, cx));
-                }
-                Section::Appearance => {
+                Tool::Appearance => {
                     let enabled = runtime::glass_enabled(&settings.theme);
                     let expected = Preference::LiquidGlass(settings.theme.liquid_glass);
-                    let toggle = style::toggle("liquidGlass", enabled, c)
-                        .when(locked, |d| d.opacity(0.65))
+                    let toggle = self
+                        .blocks
+                        .toggle("liquidGlass", enabled, !locked, c, cx)
                         .when(!locked, |d| {
                             d.on_click(cx.listener(move |this, _, _, cx| {
                                 this.edit(
@@ -705,6 +626,23 @@ impl Render for Settings {
                             ],
                             cx,
                         ))
+                        .child(
+                            style::panel_card(c)
+                                .child(self.switch(
+                                    "editorAlwaysOnTop",
+                                    settings.editor_always_on_top,
+                                    Preference::EditorAlwaysOnTop(!settings.editor_always_on_top),
+                                    c,
+                                    locked,
+                                    cx,
+                                ))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(c.muted))
+                                        .child(label("editorTopmostHint")),
+                                ),
+                        )
                         .child(self.choices(
                             c,
                             settings,
@@ -738,45 +676,122 @@ impl Render for Settings {
                             ],
                             cx,
                         ));
+                    let mut capsules = card(c, "capsules").gap_1();
+                    for (slot, id) in settings.ring_order.iter().enumerate() {
+                        let i = *id as usize;
+                        let category = &state.config.categories[i];
+                        capsules = capsules.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .border_t_1()
+                                .border_color(tint(c.line, c.surface, 0.45))
+                                .pt_2()
+                                .child(style::tile(c, super::orbit::category_icon(category, i)))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .truncate()
+                                        .when(self.blocks.active(("capsule", i)), |d| {
+                                            d.text_color(rgb(c.accent))
+                                        })
+                                        .child(labels::category(category).to_owned()),
+                                )
+                                .child(style::keycap(c, (slot + 1).to_string()))
+                                .child(
+                                    self.blocks
+                                        .action(("capsule", i), !locked, c, cx)
+                                        .child(label("edit"))
+                                        .when(!locked, |d| {
+                                            let base = state.config.clone();
+                                            d.on_click(cx.listener(move |this, _, w, cx| {
+                                                this.form = Some(Form::open(
+                                                    base.clone(),
+                                                    &base.categories[i],
+                                                    None,
+                                                    w,
+                                                    cx,
+                                                ));
+                                                this.save = Save::Idle;
+                                                cx.notify();
+                                            }))
+                                        }),
+                                ),
+                        );
+                    }
+                    panel = panel.child(capsules);
                 }
-                Section::Files | Section::Websites | Section::Applications | Section::Terminal => {
-                    let index = self.section as usize - 1;
-                    panel = panel.child(self.list(state.config.clone(), index, c, locked, cx));
+                Tool::Engine | Tool::Providers | Tool::Index => {
+                    panel = panel.child(self.search_page(settings, c, locked, cx))
+                }
+                Tool::About => panel = panel.child(self.about(c, cx)),
+                Tool::Hotkeys => {
+                    panel = panel.child(self.keys_page(editor::Hotkeys::read(settings), c, cx))
+                }
+                Tool::Folders | Tool::Browsers | Tool::Firefox | Tool::Detected => {
+                    if let Some((_, key, help)) = self.source() {
+                        panel = panel.child(
+                            card(c, key).child(label(help)).child(
+                                self.blocks
+                                    .primary("import", c, cx)
+                                    .child(label("chooseSource"))
+                                    .on_click(cx.listener(|this, _, w, cx| this.activate(w, cx))),
+                            ),
+                        );
+                    }
+                }
+                Tool::Defaults => (),
+                tool => {
+                    if let Some(id) = tool.add_category() {
+                        panel = panel.child(self.list(
+                            state.config.clone(),
+                            id as usize,
+                            c,
+                            locked,
+                            window,
+                            cx,
+                        ));
+                    }
                 }
             }
         }
+        let scroll = self.scroll.clone();
         div()
             .size_full()
             .flex()
-            .bg(rgb(c.background))
+            .flex_col()
             .text_color(rgb(c.ink))
             .text_size(px(14.))
-            .track_focus(&self.focus)
-            .on_key_down(|event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "tab" {
-                    if event.keystroke.modifiers.shift {
-                        window.focus_prev()
-                    } else {
-                        window.focus_next()
-                    }
-                    cx.stop_propagation();
-                }
-            })
-            .child(sidebar)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
                     .flex()
                     .flex_col()
-                    .bg(tint(c.background, c.surface, 0.23))
-                    .rounded_tl(px(crate::theme::CARD_RADIUS))
-                    .border_l_1()
-                    .border_color(tint(c.line, c.background, 0.48))
-                    .child(panel)
-                    .child(footer),
+                    .flex_1()
+                    .min_h_0()
+                    .on_children_prepainted(move |_, w, _| {
+                        // Only follow newly focused controls. Manual wheel scrolling
+                        // must remain possible while the same button is focused.
+                        let Some(bounds) = w.take_autoscroll().filter(|_| reveal) else {
+                            return;
+                        };
+                        let viewport = scroll.bounds();
+                        let dy = editor::reveal_offset(
+                            viewport.top().into(),
+                            viewport.bottom().into(),
+                            bounds.top().into(),
+                            bounds.bottom().into(),
+                        );
+                        if dy != 0. {
+                            let mut offset = scroll.offset();
+                            offset.y += px(dy);
+                            scroll.set_offset(offset);
+                            w.request_animation_frame();
+                        }
+                    })
+                    .child(panel),
             )
+            .child(footer)
     }
 }
 
@@ -787,6 +802,7 @@ impl Settings {
         index: usize,
         c: Palette,
         locked: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let cat = &base.categories[index];
@@ -809,68 +825,33 @@ impl Settings {
                         .truncate()
                         .child(labels::category(cat).to_owned()),
                 )
-                .child(primary("add", c).child(label("add")).when(!locked, |d| {
-                    let base = base.clone();
-                    d.on_click(cx.listener(move |this, _, w, cx| {
-                        this.form = Some(Form::open(
-                            base.clone(),
-                            &base.categories[index],
-                            editor::new_item(category),
-                            w,
-                            cx,
-                        ));
-                        this.save = Save::Idle;
-                        cx.notify();
-                    }))
-                })),
+                .child(
+                    self.blocks
+                        .action("add", !locked, c, cx)
+                        .text_color(rgb(c.accent))
+                        .child(label("add"))
+                        .when(!locked, |d| {
+                            let base = base.clone();
+                            d.on_click(cx.listener(move |this, _, w, cx| {
+                                this.form = Some(Form::open(
+                                    base.clone(),
+                                    &base.categories[index],
+                                    editor::new_item(category),
+                                    w,
+                                    cx,
+                                ));
+                                this.save = Save::Idle;
+                                cx.notify();
+                            }))
+                        }),
+                ),
         );
-        let sources: &[(&str, apps::Source)] = match self.section {
-            Section::Applications => &[("pickApp", apps::Source::Apps)],
-            Section::Websites => &[
-                ("pickBookmark", apps::Source::Profiles),
-                ("pickHtml", apps::Source::Html),
-            ],
-            _ => &[],
-        };
-        for &(pick, source) in sources {
-            list = list.child(
-                button(pick, false, c)
-                    .child(label(pick))
-                    .when(!locked, |d| {
-                        d.on_click(
-                            cx.listener(move |this, _, w, cx| this.open_picker(source, w, cx)),
-                        )
-                    }),
-            );
-        }
-        if self.section == Section::Terminal {
-            let snapshot = base.clone();
-            list = list.child(
-                button("addTerminals", false, c)
-                    .child(label("addTerminals"))
-                    .when(!locked, |d| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
-                            let patch = Change {
-                                base: snapshot.clone(),
-                                category,
-                                action: Action::AddTerminals,
-                            };
-                            this.edit(
-                                EditRequest::Change {
-                                    patch: Arc::new(patch),
-                                    overwrite: false,
-                                },
-                                cx,
-                            );
-                        }))
-                    }),
-            );
-        }
         if entries.is_empty() {
             return list.child(card(c, "emptyTitle").child(label("addFirst")));
         }
         for (i, &(slot, item)) in entries.iter().enumerate() {
             let Some(id) = item.id() else { continue };
+            let row_key = |key: &str| gpui::SharedString::from(format!("{key}-{id}"));
             let (target, admin) = match item {
                 Item::Folder { path, .. } => (path.as_str(), false),
                 Item::Url { url, .. } => (url.as_str(), false),
@@ -904,7 +885,16 @@ impl Settings {
             );
             for (key, j) in [("moveUp", i.checked_sub(1)), ("moveDown", Some(i + 1))] {
                 let neighbor = j.and_then(|j| entries.get(j)).and_then(|(_, it)| it.id());
-                let mut control = button((key, i), false, c).child(label(key));
+                if !locked && neighbor.is_none() && self.blocks.active(row_key(key)) {
+                    // At the end of the list the move button ceases to be usable.
+                    // Keep the same item in view and avoid reversing the last move.
+                    let target = self.blocks.handle(row_key("edit"), cx);
+                    window.focus(&target);
+                }
+                let mut control = self
+                    .blocks
+                    .action(row_key(key), neighbor.is_some() && !locked, c, cx)
+                    .child(label(key));
                 if let Some(other) = neighbor.filter(|_| !locked) {
                     let patch = Arc::new(Change {
                         base: base.clone(),
@@ -923,8 +913,6 @@ impl Settings {
                             cx,
                         );
                     }));
-                } else {
-                    control = control.opacity(0.35);
                 }
                 actions = actions.child(control);
             }
@@ -932,7 +920,8 @@ impl Settings {
                 crate::icons::Key::item(item).filter(|_| base.settings.search.favicons)
             {
                 actions = actions.child(
-                    button(("refreshIcon", i), false, c)
+                    self.blocks
+                        .action(row_key("refreshIcon"), !locked, c, cx)
                         .child(label("refreshIcon"))
                         .when(!locked, |d| {
                             d.on_click(cx.listener(move |_, _, _, cx| {
@@ -942,25 +931,31 @@ impl Settings {
                 );
             }
             let snapshot = base.clone();
-            actions = actions.child(button(("edit", i), false, c).child(label("edit")).when(
-                !locked,
-                |d| {
-                    d.on_click(cx.listener(move |this, _, w, cx| {
-                        let cat = &snapshot.categories[index];
-                        this.form = Some(Form::open(
-                            snapshot.clone(),
-                            cat,
-                            Some(cat.items[slot].clone()),
-                            w,
-                            cx,
-                        ));
-                        this.save = Save::Idle;
-                        cx.notify();
-                    }))
-                },
-            ));
+            actions = actions.child(
+                self.blocks
+                    .action(row_key("edit"), !locked, c, cx)
+                    .child(label("edit"))
+                    .when(!locked, |d| {
+                        d.on_click(cx.listener(move |this, _, w, cx| {
+                            let cat = &snapshot.categories[index];
+                            this.form = Some(Form::open(
+                                snapshot.clone(),
+                                cat,
+                                Some(cat.items[slot].clone()),
+                                w,
+                                cx,
+                            ));
+                            this.save = Save::Idle;
+                            cx.notify();
+                        }))
+                    }),
+            );
+            let active = ["moveUp", "moveDown", "refreshIcon", "edit"]
+                .into_iter()
+                .any(|key| self.blocks.active(row_key(key)));
             list = list.child(
                 style::panel_card(c)
+                    .when(active, |d| d.text_color(rgb(c.accent)))
                     .gap_2()
                     .child(
                         div()
