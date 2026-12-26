@@ -179,6 +179,24 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
 ---
 
+### 6.1 本地日志汇总
+
+在同一候选上分别做三轮，玻璃开关、提供方、冷热缓存分别记录。每轮先退出旧进程，再从解压的手测包用一个启动脚本运行。托盘退出后保留 `OrbitHub.log`。在仓库根目录运行以下命令，脚本只读本地文件，输出 JSON。
+
+```bash
+python3 scripts/smoke_report.py /path/to/OrbitHub.log
+python3 -B -m unittest discover -s scripts
+```
+
+- 以 `build=`、进程退出汇总和异常中断后的下一次 `startup takeover=` 分段，缺少构建标识时为 `null`。每段取最后一次获焦计数和连续记录。仅 WinTap、WinSearch 的首帧样本进入 `hook`，按本段所有样本取最近秩 p50、p95，单位为微秒。两种来源另按各自名称分别给出分位数。程序日志自带的分位数只覆盖最近 100 帧。连续 100 次获焦还要核对原始输入与缺帧，不能用帧数代替。
+- `summary_seen` 表示本段有退出汇总。`hook_frame_delta` 为最后记录的热键获焦数减去本段热键首帧样本数，缺少获焦计数时为 `null`。非零可能是缺帧、日志截断或异常退出，需核对原始记录。`focus.missing_frames_all_sources` 是运行时记录的所有入口关闭时尚未收到首帧的累计次数，包含托盘等非热键入口。
+- `routing` 单列放行给系统的 Win 按下次数（`native_win_presses`）和抑制事件（`policy`、`policy_changed`、`fullscreen`）。按下次数可能包含组合键，不能据此推算尝试或成功次数。只显示有记录的项目。
+- 归还计数单列立即确认、延迟确认、未确认、被新一次唤起替代、主动跳过及请求后跳过。窗外点击按设计无需归还。隐藏满 5 分钟后的三次工作集读数按中位数记录，单位为字节。
+- `local` 和 `files` 来自 `search_us`，只统计防抖结束后的批次耗时。`from_commit_us` 包含防抖，到批次返回为止。Everything 热查询首屏使用 `file_paint_us`，从提交输入到首个可见文件行的 GPUI 绘制回调，包含 250 ms 防抖。按 Everything / Listary、玻璃开关分列。该回调不测量显示器实际呈现时间。
+- 新查询取代旧查询、空结果、资源管理器兜底或文件行未进入首屏时都不能作为一次首屏样本。缺失数据单独记录，不能按零耗时或通过处理。日志中没有采集冷启动、实际键盘输入去向和帧率，需另测。
+
+---
+
 ## 7. CI 门禁
 
 - `cargo fmt --check`、`clippy -D warnings`、`cargo test`；

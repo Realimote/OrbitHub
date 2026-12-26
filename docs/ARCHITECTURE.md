@@ -27,7 +27,7 @@ Orbit Hub 是一个 Windows 11 启动器，核心约束：
 │                                                                                    │
 │  GPUI views                              Rust services                            │
 │  ├─ launcher window (Ring/List)          ├─ command handlers                       │
-│  └─ settings window                      ├─ search orchestration                   │
+│  └─ inline settings                      ├─ search orchestration                   │
 │                                          ├─ catalog / providers                    │
 │                                          ├─ config / icons / logs                  │
 │                                          └─ tray & single-instance                 │
@@ -51,24 +51,28 @@ Orbit Hub 是一个 Windows 11 启动器，核心约束：
 
 ## 3. 窗口
 
-### 3.1 launcher
+### 3.1 launcher（普通模式）
 
-- 透明、无边框、置顶、不占任务栏、不可缩放、默认隐藏。启动器跳过 GPUI 0.2.2 自绘标题栏的客户区留边，在隐藏时移除原生标题栏和可调整边框，刷新窗口尺寸计算，并请求 DWM 隐藏描边。设置窗口保留系统装饰。
+- 透明、无边框、置顶、不占任务栏、不可缩放、默认隐藏。启动器跳过 GPUI 0.2.2 自绘标题栏的客户区留边，在隐藏时移除原生标题栏和可调整边框，刷新窗口尺寸计算，并请求 DWM 隐藏描边。
 - 尺寸按星环/子环/结果浮层的最大边界 + 安全 margin；**不做全屏 overlay**。
 - 背景是 GPUI 半透明底盘；v0.1 不做桌面模糊（局部 Acrylic 留 v0.2 评估）。
 - 出现：读取光标位置 → 选显示器 → 工作区 clamp → 设置窗口位置 → show → 前端入场动画。
 - 出现后**固定**；不持续跟随鼠标。
-- 关闭：Esc / 再按 Win / 点环外 / 失焦；关闭后把焦点还给之前的窗口。
+- Esc 或再次按 Win 主动关闭后尝试归还焦点。点环外或失焦时收起，保留新的前台窗口。
 - **点击语义**：窗口内透明区域 = 关闭并吞掉这次点击；窗口外 = 穿透并关闭（不挂第二个全局钩子）。
 - 全屏独占应用前台时默认不弹（可配白名单）。
 - **焦点**：获取失败时重试一次（`AttachThreadInput`）；仍失败则不显示窗口 + toast，禁止显示一个吃不掉键盘的 launcher。
 - v1 **不做逐像素穿透**；窗口内的透明区域由前端处理为“关闭”。
 
-### 3.2 settings
+### 3.2 星环编辑模式
 
-- 普通可缩放窗口，任务栏可见，记住尺寸/位置。
-- 左侧固定侧边栏：General / Files / Websites / Applications / Terminal / Search / HotKeys / Appearance / 关于。
-- 与 launcher 共享 GPUI 组件、i18n、主题 token，但独立窗口实例。
+控制器进入编辑时按 `settings.editorAlwaysOnTop` 选择 `HWND_TOPMOST` 或 `HWND_NOTOPMOST`。编辑中收到 `Command::ConfigChanged` 后先比较窗口的 `WS_EX_TOPMOST`，只在不一致时切换层级，不激活、移动或缩放窗口。托盘再次请求显示或设置时只请求原窗口获焦，保留布局和草稿。完成编辑时 `position_launcher` 恢复普通模式置顶。临时拖动图像的层级独立。
+
+`Command::Settings` 复用现有启动器。隐藏时走原有定位与获焦检查，可见时切回主环。平台控制器保存 `layout::EditArea`，固定原星环的物理矩形，按工作区剩余宽度和 DPI 确定左右。进入编辑时按最大面板宽度一次定位 HWND，视图和平台共用同一个 `EditArea` 快照。视图以 `Command::EditSize(Some(width))` 请求可见宽度。平台只用窗口区域裁去闲置部分并同步鼠标命中矩形，不随面板切换移动窗口或重建绘制区域。编辑期间保留失焦现场，忽略普通开关和关闭命令，完成动画后发出 `EditSize(None)`，恢复原矩形、解除区域裁剪、同步可见标记和命中矩形。控制器复用本次唤起切到 `Page::Ring`，恢复文字输入。普通主环关闭时才按原策略归还焦点。
+
+`src/ui/view/editing.rs` 管理环、设置胶囊与设置框焦点，并嵌入 `Settings` 实体。编辑期间移除隐藏的搜索输入。副环排序先预览，返回时保存。显示和按键共用 `settings.ringOrder`、`ring::settings_action` 以及 `Children::index`。拖动计算、可见项重排及落位曲线在 `src/arrangement.rs`，设置分组与冲突规则在 `src/editor.rs`。设置框使用搜索结果的玻璃面板材质。`src/ui/settings/style.rs` 按控件 ID 保留 GPUI 焦点句柄，按钮、输入框和底部动作在预绘制时向 `editor::PanelMap` 登记可用控件的位置。按实际折行分组，方向键选择相邻控件，按 `Tool` 保存本次编辑的焦点句柄，焦点移动时按控件边界调整滚动位置。框体沿用 `ring::Reveal`，淡出结束后才缩小可见区域。
+
+按下时由 GPUI 在原窗口捕获鼠标。拖动期间逐帧读取窗口指针坐标，越过窗口仍按同一原点计算槽位。胶囊或阴影出界时通过 `Command::DragImage` 发送槽位、屏幕中心和逻辑尺寸。`src/platform/drag.rs` 按所在屏幕 DPI 显示同进程的胶囊大小透明窗口，复用主视图胶囊绘制，禁止激活、穿透鼠标。跟随图像按胶囊和阴影的逻辑尺寸布局。定位调用放在 GPUI 的 App 借用结束后，使同步的 WM_SIZE 和 WM_MOVE 能更新视口与缩放。回到环内或失焦时隐藏，结束编辑时释放。创建或定位失败时记录警告，本次编辑退回窗内绘制。排序、焦点和输入只由原窗口处理。
 
 1b 联合探针只在本次运行中记住设置窗尺寸和测试状态。托盘发送 `Command::Settings`，GPUI 复用同一窗口。视图以 `Action` 向独立工作线程提交请求，按 `Event` 更新结果、图标和完成状态。工作线程在同一进程内调用 `provider-icon` 库，Shell 线程只传出像素，不跨线程传递 COM 接口或 GDI 句柄。控制台探针可单独运行。联合探针不写产品配置。
 
@@ -155,7 +159,7 @@ Orbit Hub 是一个 Windows 11 启动器，核心约束：
 | `reload_config` | 手动热重载 |
 | `search` | 统一搜索入口（query id、scope） |
 | `launch_item` | 按 item id / 结果 id 启动 |
-| `open_settings` | 显示/聚焦设置窗口 |
+| `open_settings` | 进入或聚焦编辑模式 |
 | `open_windows_settings` | `ms-settings:` |
 | `get_provider_status` | provider 卡片状态 |
 | `test_provider` | 测试连接 |
@@ -289,11 +293,13 @@ settings UI edit
 | `src/ui/`、`src/theme.rs`、`src/i18n/` | GPUI 星环和设置编辑器、主题与双语文案 |
 | `spikes/harness/` | 回归工具，gpui-window 通过 Rust 的 `#[path]` 复用原生控制器并提供独立诊断视图 |
 
-星环通过 `Command::Navigate(Some(CategoryId))` 进入分类或搜索，`Navigate(None)` 返回或关闭。窗口控制器与 GPUI 使用同一个 `Page` 类型，使热键和窗口内操作遵循同一回退规则。控制器在打开星环和设置窗口时传入系统动画偏好，两个视图通过 `theme::motion_enabled` 应用主题覆盖。`src/ui/orbit.rs` 绘制轨道、图标与主环中心点。主环中心点和虚线只提供视觉反馈。副环返回箭头的位置与虚线起点共用 `src/ring.rs` 的中心偏移，点击后发送 `Navigate(None)`。仅可见且活跃的动效请求下一帧。设置页通过已有 `Command::Settings` 打开。
+星环通过 `Command::Navigate(Some(CategoryId))` 进入分类或搜索，`Navigate(None)` 返回或关闭。窗口控制器与 GPUI 使用同一个 `Page` 类型，使热键和窗口内操作遵循同一回退规则。控制器在打开星环和编辑模式时传入系统动画偏好，两个视图通过 `theme::motion_enabled` 应用主题覆盖。`src/ui/orbit.rs` 绘制轨道、图标与主环中心点。主环中心点和虚线只提供视觉反馈。副环返回箭头的位置与虚线起点共用 `src/ring.rs` 的中心偏移，点击后发送 `Navigate(None)`。仅可见且活跃的动效请求下一帧。设置页通过已有 `Command::Settings` 打开。
 
 `RingView` 每帧只绘制一组轨道和胶囊。`ring::Orbit` 计算主环或副环的方向、中心和尺寸，胶囊和指向线共用这些坐标。`Children` 将最多八个可见位置映射到启用项序号，设置页的两个固定动作沿用同样的布局。副环切入搜索时保留原环淡出并停止接收胶囊点击。
 
-主轨高光按本次唤起时间计算，进入子环不重置。主动收起时，控制器通过 `RingView::begin_close` 取得剩余时长，异步定时发送 `Command::FinishClose`。仅当前收起请求的时间戳匹配时才隐藏并尝试归还焦点。再次触发会取消待处理的收起。失焦、窗外点击、目标接受启动、打开设置以及关闭动效时不等待动画。窗口探针仍直接隐藏。
+`src/theme.rs` 统一解析预设，托盘使用同一套预设的表面、线条和前景。设置和输入框与星环共享 `ui::colors`，莫奈取色时小标记使用壁纸色板的第三色。玻璃控件沿用中性材质。
+
+`ring::FocusArc` 只记录普通模式选中弧的角度和角速度。每帧按实际时间解析计算临界阻尼运动，跨过顶部时取最短角差。切页重置，编辑或减少动效时直接画目标弧。轨道描边复用开合、换环和搜索进度，指向线复用胶囊展开进度，无独立计时器。主轨高光按本次唤起时间计算，进入子环不重置。编辑模式失焦后继续为可见动效请求下一帧。普通模式主动关闭、`Command::OutsideClick` 和 `Deactivated` 共用 `RingView::begin_close` 和定时的 `Command::FinishClose`。失焦后仍画完淡出。仅当前 `activation::Dismissal` 的时间戳匹配时才隐藏。窗外点击或失焦会撤销待处理的焦点归还，不重复计时。重新唤起取消旧计时，必要时重新获焦。目标接受启动、关闭动效和窗口探针仍直接隐藏。
 
 主环与副环共用 `caption`。GPUI 根据字体与字形排版后的行宽、图标与键帽之间的可用宽度决定滚动距离。`ring::caption_offset` 提供首尾停顿和往返时间曲线。沿用主环帧时钟，进入搜索或切页清除停留状态。
 
@@ -301,27 +307,29 @@ settings UI edit
 
 `src/lens.rs` 参考 [Glassloom 的独立胶囊着色器](https://github.com/cloakyard/glassloom/blob/a384f99c6b18e8be52b0e1b5630870f4fc58bf71/shaders/glass.wgsl)，用胶囊轮廓的距离和法线计算折射。弯曲区域宽度随端部半径变化，沿切线取样内置中性光场与轨道，分别计算边缘反射、暗边、聚光和透明度。保留中心与边缘的相对明暗，玻璃层在前版 alpha 基础上乘以 0.75 后取整，正文区中心由 103/255 降至 77/255。保留 GPUI 0.2.2，无第三方渲染器补丁。玻璃不读取桌面或壁纸。
 
-`src/ui/glass.rs` 在后台按当前主副环的可见项数、角度与宽度生成 8 档高度、2 倍分辨率纹理。星环只缓存当前布局，原始像素少于 8 MiB。中心点、返回、搜索和空状态另用一组固定尺寸纹理，主副环切换时复用。结果与提示面板按圆角矩形计算折射并保留文字底色。每帧选取最接近当前展开高度的纹理，按实际轮廓裁剪，再叠加随主轨高光方向变化的反光和清晰前景。纹理准备期间或绘制失败时使用中性渐变，关闭实验开关后取消等待并释放缓存。`Palette::capsule` 隔离文字、图标、键帽与材质配色。轨道继续使用窗口主题。旧手测参数 `--liquid-glass` 只在本次进程预览，首次成功保存该开关后以配置为准。
+`src/ui/glass.rs` 在后台按当前主副环的可见项数、角度与宽度生成 8 档高度、2 倍分辨率纹理。星环只缓存当前布局，原始像素少于 8 MiB。中心点、返回、搜索、设置胶囊和空状态另用一组固定尺寸纹理，主副环切换时复用。结果与提示面板按圆角矩形计算折射并保留文字底色。每帧选取最接近当前展开高度的纹理，按实际轮廓裁剪，再叠加随主轨高光方向变化的反光和清晰前景。纹理准备期间或绘制失败时使用中性渐变，关闭实验开关后取消等待并释放缓存。`Palette::capsule` 隔离文字、图标、键帽与材质配色。轨道继续使用窗口主题。旧手测参数 `--liquid-glass` 只在本次进程预览，首次成功保存该开关后以配置为准。
 
 Phase 3C 中，星环提交已渲染的配置快照、分类和条目 UUID。启动线程复核当前条目、启用状态与终端默认值，拒绝过期目标。编辑器单独提交测试草稿。Windows 设置使用固定的 `ms-settings:` 系统动作。文件检查、COM 和 Shell 调用在单独的 STA 工作线程完成，同时仅接受一个启动。GPUI 接收结果，按本次唤起编号和页面处理关闭。失败只记录错误类别或系统错误码。
 
 应用支持绝对 .exe / .lnk 路径，纯 AUMID 走应用激活管理器，不接受提权和工作目录。终端优先使用 WindowsApps 下的 wt.exe 别名，禁用首选或参数、目录含分号时直接走 conhost。wt 不可用或调用失败时按原权限回退并提示。取消 UAC 时不重试。PowerShell 7 自定义项使用 Program Files 下的标准安装位置。启动成功仅表示系统接受请求，实际工作目录和打开结果由 24H2 手测确认。
 
-设置页以 `EditRequest::Set` 发送单项偏好及预期旧值。`Change` 按分类 ID 和条目 UUID 合并编辑，排序按相邻两个可见条目的 UUID 交换。`Hotkeys` 一次更新四个普通组合、两个系统开关、游戏模式与自选游戏路径。编辑规则位于 `src/editor.rs`，表单和快捷键页位于 `src/ui/settings/`。`src/ui/input.rs` 使用 GPUI 输入接口，`src/text.rs` 处理 UTF-16 组合范围与 UTF-8 选区转换。
+设置页以 `EditRequest::Set` 发送单项偏好及预期旧值。`Change` 按分类 ID 和条目 UUID 合并编辑，上下移仍交换相邻条目的 UUID。拖动排序使用 `Action::Arrange` 携带原快照与新顺序，配置线程按最新条目 UUID 合并，跳过停用和隐藏位置。`Hotkeys` 一次更新四个普通组合、两个系统开关、游戏模式与自选游戏路径。普通热键的本地保留组合由 `data_logic::config::hotkey::Combo::reserved` 统一判定，保存热键草稿时拒绝冲突，读取旧配置时报告警告，托盘线程跳过注册并标记对应动作。排序恢复通过 `arrangement::Recovery` 区分普通重试和显式覆盖。编辑规则位于 `src/editor.rs`，表单和快捷键页位于 `src/ui/settings/`。`src/ui/input.rs` 使用 GPUI 输入接口，`src/text.rs` 处理 UTF-16 组合范围与 UTF-8 选区转换。
 
 配置线程串行处理编辑与文件观察，重新读取磁盘，保留无关修改。同一字段冲突时由用户选择 `Reload` 或明确覆盖。保存沿用现有校验、备份和原子写入，成功后复用下面的配置事件。500 ms 内路径、时间戳、大小和内容哈希相符的自身写入不重复发布。
 
 配置线程每 150 ms 检查文件元数据，每约 2 秒复核内容哈希以发现保留时间戳的替换。静默 300 ms 后按启动规则校验，仅对有效文件原子更新 last-good。线程通过 TrayControl::ConfigChanged 传递配置快照与恢复状态。托盘发布快照，按需更新 Win 钩子和普通组合，再用 Command::ConfigChanged 通知 GPUI 刷新星环和已打开的设置。钩子回调只用既有触发器副本。配置无效时保留当前快照，不重启钩子。
 
-src/logging.rs 通过 tracing 仅收集本程序事件。独立线程从有界队列写入 stderr 和本地日志，队列满时丢弃新记录。按 UTC 日与 1 MB 分段，启动及轮转时清理，保留最近 7 个日历日且合计不超过 10 MB。搜索只记批次与耗时。
+src/logging.rs 通过 tracing 仅收集本程序事件。独立线程从有界队列写入 stderr 和本地日志，队列满时丢弃新记录。按 UTC 日与 1 MB 分段，启动及轮转时清理，保留最近 7 个日历日且合计不超过 10 MB。搜索只记批次、服务类型、玻璃开关和耗时，不记查询或结果。焦点归还按即时、延迟、未确认、被新会话替代、跳过区分。采样口径见 [TESTING §6](TESTING.md#6-性能检查)。
 
 ### Phase 3D 搜索与图标
 
 网站选择器提供两种独立来源。选择 Firefox HTML 时，`runtime::browse_bookmarks` 在独立线程打开文件对话框并解析用户指定的 UTF-8 文件，最大 32 MiB。`html5gum` 只提取锚点的标题与网址，解码 HTML 实体，不运行脚本、不加载资源、不读取 Firefox 数据库。两种来源复用网址校验、去重及草稿流程。
 
-选择浏览器配置时扫描本机四种 Chromium 浏览器的 `Default` 与 `Profile N` 目录。每个 `Bookmarks` 文件上限 32 MiB，无法读取、超限或损坏时跳过该文件。递归解析文件夹，用启动层校验网址并去重。候选列表只保留在选择器内，选中后用新 UUID 创建普通网站草稿，复用编辑器保存路径。
+选择浏览器配置时扫描本机四种 Chromium 浏览器的 `Default` 与 `Profile N` 目录。每个 `Bookmarks` 文件上限 32 MiB，无法读取、超限或损坏时跳过该文件。递归解析文件夹，用启动层校验网址并去重。候选列表只保留在选择器内。
 
-应用选择器复用目录线程的只读快照。手动刷新通过 `runtime::rescan` 请求完整扫描，目录线程合并请求，发布新快照后通知等待者。排序去重在后台执行。编辑器通过现有条目保存命令提交选中的应用。
+应用选择器复用目录线程的只读快照。手动刷新通过 `runtime::rescan` 请求完整扫描，目录线程合并请求，发布新快照后通知等待者。排序去重在后台执行。文件夹选择器由 `src/platform/folders.rs` 在独立 STA 上调用 `IFileOpenDialog`，只向界面返回用户选择的文件系统路径。
+
+应用、文件夹和两种书签来源共用 `src/import.rs`。每次读取创建去重后的候选快照，筛选只改变可见索引，勾选集合按快照位置排序。提交时用新 UUID 创建条目，发出一条 `Action::Import`。配置线程按最新分类和本批次的目标再次去重，复用现有校验和原子写入。网址按 HTTP(S) 解析后比较，路径沿用配置的大小写和分隔符规则。保存后仅为实际新增且启用下载的网站按源刷新图标。
 
 GPUI 的 RingView 在主环、副环和搜索页共用一个 Input。src/ui/view/results.rs 在组合完成后分别调度本地和文件任务。src/search.rs 按查询代次合并，保存手动选择，丢弃旧批次。隐藏窗口、切走页面和变更配置都会让旧结果失效。启动请求仍交给原有工作线程检查。
 

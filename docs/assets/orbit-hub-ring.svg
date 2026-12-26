@@ -1,7 +1,55 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="560" height="460" viewBox="0 0 560 460">
 <title>Orbit Hub · Applications</title>
+<style>
+  .ink { fill: #1c1916 }
+  .muted { fill: #4a453d }
+  .track { stroke: #4a453d }
+  .paper { fill: #f7f3e9 }
+  .glyph { stroke: #1c1916 }
+  .well { fill: #275f63; fill-opacity: .12 }
+  .action { stroke: #275f63 }
+  .selected { fill: #275f63 }
+  .reverse { stroke: #f7f3e9 }
+  .mark { fill: #a3342b }
+  .body { fill: url(#paper); stroke: #c7c3bb; filter: url(#lift) }
+  .key { fill: #efe8da; stroke: #b8b9ac }
+  .top { stop-color: #f7f3e9 }
+  .bottom { stop-color: #efe8da }
+  .sky { stop-color: #dde8e1 }
+  .earth { stop-color: #e8dace }
+  .sweep { display: none }
+  @media (prefers-color-scheme: dark) {
+    .ink { fill: #ece5d7 }
+    .muted { fill: #b7b0a3 }
+    .track { stroke: #b7b0a3 }
+    .paper { fill: #1c1b21 }
+    .glyph { stroke: #ece5d7 }
+    .well, .selected { fill: #8fb8c7 }
+    .action { stroke: #8fb8c7 }
+    .reverse { stroke: #1c1b21 }
+    .mark { fill: #d8574a }
+    .body { stroke: #504c4e }
+    .key { fill: #151419; stroke: #5c5b60 }
+    .top { stop-color: #222229 }
+    .bottom { stop-color: #1c1b21 }
+    .sky { stop-color: #203239 }
+    .earth { stop-color: #322228 }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .sweep { display: inline; animation: orbit 12s linear infinite }
+    .stroke { animation: write 220ms ease-out }
+    .tip { animation: point 140ms 120ms cubic-bezier(.22,1,.36,1) backwards }
+    .focus { animation: settle 210ms 120ms cubic-bezier(.22,1,.36,1) backwards }
+  }
+  @keyframes orbit { to { transform: rotate(360deg) } }
+  @keyframes write { from { stroke-dashoffset: 544 } to { stroke-dashoffset: 0 } }
+  @keyframes point { from { transform: translateX(-87px) } }
+  @keyframes settle { from { transform: rotate(-60deg); opacity: 0 } }
+</style>
 <defs>
-  <linearGradient id="day" x2="0.35" y2="1"><stop stop-color="#cbe2fb"/><stop offset=".6" stop-color="#ebf4ff"/><stop offset="1" stop-color="#e4e1f8"/></linearGradient>
+  <g id="keycap" class="key"><rect x="-9" y="-9.5" width="18" height="19" rx="3.5"/><path d="M-6 8.5H6"/></g>
+  <linearGradient id="day" x2=".35" y2="1"><stop class="sky"/><stop class="bottom" offset=".54"/><stop class="earth" offset="1"/></linearGradient>
+  <linearGradient id="paper" x2="0" y2="1"><stop class="top"/><stop class="bottom" offset="1"/></linearGradient>
   <filter id="lift" x="-35%" y="-60%" width="170%" height="240%"><feGaussianBlur stdDeviation="4" in="SourceAlpha"/><feOffset dy="4"/><feComponentTransfer><feFuncA type="linear" slope=".18"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   <g id="icon0"><path d="M2 16V4H8L10 6H18V16ZM2 8.5H18"/></g>
   <g id="icon1"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10H18"/></g>
@@ -12,53 +60,71 @@
 </defs>
 <rect width="560" height="460" rx="24" fill="url(#day)"/>
 <g font-family="Segoe UI, Noto Sans CJK SC, sans-serif" font-size="12" font-weight="600">
-<g transform="translate(280 230)" fill="#132445">
-  <circle r="173" stroke="#52617b" fill="none" stroke-width="9" opacity=".07"/>
-  <circle r="173" stroke="#52617b" fill="none" stroke-width="1.5" opacity=".28"/>
-  <g transform="rotate(30)" stroke="#1456c5" fill="none"><path d="M152.6 -81.4A173 173 0 0 1 152.6 81.4" stroke-width="3" opacity=".86"/><path d="M10 0H96" opacity=".64" stroke-dasharray="2 4" stroke-width="1.6"/></g>
+<g transform="translate(280 230)" class="ink">
+  <g class="track" fill="none">
+    <path class="stroke" d="M0 -173A173 173 0 0 1 0 173M0 -173A173 173 0 0 0 0 173" stroke-dasharray="544 544" stroke-width="9" opacity=".06"/>
+    <path class="stroke" d="M0 -173A173 173 0 0 1 0 173M0 -173A173 173 0 0 0 0 173" stroke-dasharray="544 544" stroke-width="1.5" opacity=".32"/>
+  </g>
+  <path class="action sweep" d="M-34 -160.4A164 164 0 0 1 34 -160.4" stroke-width="3" fill="none"/>
+  <g transform="rotate(30)">
+    <g class="action" fill="none">
+      <path class="focus" d="M152.6 -81.4A173 173 0 0 1 152.6 81.4" stroke-width="2.5"/>
+      <path d="M16 0H45" opacity=".4" stroke-dasharray="1.6 5.65"/>
+      <path d="M45 0H74" opacity=".58" stroke-dasharray="2.3 4.95" stroke-width="1.35"/>
+      <path d="M74 0H103" opacity=".78" stroke-dasharray="3 4.25" stroke-width="1.7"/>
+    </g>
+    <circle class="tip mark" cx="103" r="2.2"/>
+  </g>
+  <circle class="muted" r="14" opacity=".15"/>
+  <circle class="paper track" r="8.5" stroke-width="1.5" stroke-opacity=".6"/>
+  <circle class="mark" r="2.5"/>
   <g transform="translate(0 -173)">
-    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
-    <use xlink:href="#icon0" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <rect x="-71" y="-21" width="142" height="42" rx="21" class="body"/>
+    <circle class="well" cx="-50.5" r="14"/>
+    <use xlink:href="#icon0" x="-60.5" y="-10" class="glyph" fill="none" stroke-width="1.75"/>
     <text x="-33" y="5">Files</text>
 
-    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">1</text>
+    <use xlink:href="#keycap" x="53.5"/><text x="53.5" y="4" text-anchor="middle" font-size="11" class="muted">1</text>
   </g>
   <g transform="translate(150 -86)">
-    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
-    <use xlink:href="#icon1" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <rect x="-71" y="-21" width="142" height="42" rx="21" class="body"/>
+    <circle class="well" cx="-50.5" r="14"/>
+    <use xlink:href="#icon1" x="-60.5" y="-10" class="glyph" fill="none" stroke-width="1.75"/>
     <text x="-33" y="5">Websites</text>
 
-    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">2</text>
+    <use xlink:href="#keycap" x="53.5"/><text x="53.5" y="4" text-anchor="middle" font-size="11" class="muted">2</text>
   </g>
   <g transform="translate(150 86)">
-    <rect x="-82.15" y="-28" width="164.3" height="56" rx="28" stroke="#1456c5" fill="white" fill-opacity=".96" filter="url(#lift)"/>
-    <circle cx="-58.65" r="14.5" fill="#1456c5"/><use xlink:href="#icon2" x="-68.65" y="-10" stroke="white" fill="none" stroke-width="1.75"/>
-    <text x="-38.15" y="-3">Applications</text>
-    <text x="-38.15" y="14" font-weight="400" font-size="11" fill="#52617b">Favorites</text>
-    <circle cx="64.65" r="8.5" fill="#f3f7fe"/><text x="64.65" y="4" text-anchor="middle" font-size="11" fill="#52617b">3</text>
+    <rect x="-77.5" y="-28" width="155" height="56" rx="28" class="paper action" filter="url(#lift)"/>
+    <circle cx="-55.5" r="14" class="selected"/><use xlink:href="#icon2" x="-65.5" y="-10" class="reverse" fill="none" stroke-width="1.75"/>
+    <text x="-37" y="-3">Applications</text>
+    <text x="-37" y="14" font-weight="400" font-size="11" class="muted">Favorites</text>
+    <use xlink:href="#keycap" x="60"/><text x="60" y="4" text-anchor="middle" font-size="11" class="muted">3</text>
   </g>
   <g transform="translate(0 173)">
-    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
-    <use xlink:href="#icon3" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <rect x="-71" y="-21" width="142" height="42" rx="21" class="body"/>
+    <circle class="well" cx="-50.5" r="14"/>
+    <use xlink:href="#icon3" x="-60.5" y="-10" class="glyph" fill="none" stroke-width="1.75"/>
     <text x="-33" y="5">Terminal</text>
 
-    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">4</text>
+    <use xlink:href="#keycap" x="53.5"/><text x="53.5" y="4" text-anchor="middle" font-size="11" class="muted">4</text>
   </g>
   <g transform="translate(-150 87)">
-    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
-    <use xlink:href="#icon4" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <rect x="-71" y="-21" width="142" height="42" rx="21" class="body"/>
+    <circle class="well" cx="-50.5" r="14"/>
+    <use xlink:href="#icon4" x="-60.5" y="-10" class="glyph" fill="none" stroke-width="1.75"/>
     <text x="-33" y="5">Search</text>
 
-    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">5</text>
+    <use xlink:href="#keycap" x="53.5"/><text x="53.5" y="4" text-anchor="middle" font-size="11" class="muted">5</text>
   </g>
   <g transform="translate(-150 -87)">
-    <rect x="-71" y="-21" width="142" height="42" rx="21" stroke="#c7d6eb" fill="white" fill-opacity=".96" filter="url(#lift)"/>
-    <use xlink:href="#icon5" x="-60.5" y="-10" stroke="#132445" fill="none" stroke-width="1.75"/>
+    <rect x="-71" y="-21" width="142" height="42" rx="21" class="body"/>
+    <circle class="well" cx="-50.5" r="14"/>
+    <use xlink:href="#icon5" x="-60.5" y="-10" class="glyph" fill="none" stroke-width="1.75"/>
     <text x="-33" y="5">Settings</text>
 
-    <circle cx="53.5" r="8.5" fill="#f3f7fe"/><text x="53.5" y="4" text-anchor="middle" font-size="11" fill="#52617b">6</text>
+    <use xlink:href="#keycap" x="53.5"/><text x="53.5" y="4" text-anchor="middle" font-size="11" class="muted">6</text>
   </g>
 </g>
-  <circle cx="280" cy="230" r="6" fill="#1456c5" stroke="white" stroke-width="2"/>
 </g>
 </svg>

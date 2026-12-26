@@ -17,6 +17,7 @@ use gpui::{
 };
 use std::time::{Duration, Instant};
 
+mod editing;
 mod results;
 
 struct Capsule<'a> {
@@ -36,12 +37,12 @@ impl<'a> Capsule<'a> {
             "hintTerminal",
             "hintSearch",
             "hintSettings",
-        ][index];
+        ][category.id as usize];
         Self {
             image: None,
             name: labels::category(category),
             hint: label(hint),
-            icon: super::orbit::category_icon(category, index),
+            icon: super::orbit::category_icon(category, category.id as usize),
             index,
         }
     }
@@ -76,12 +77,13 @@ impl<'a> Capsule<'a> {
         }
     }
 
-    fn settings(index: usize) -> Self {
+    fn settings(index: usize, hub_first: bool) -> Self {
+        let action = ring::settings_action(index, hub_first);
         Self {
             image: None,
-            name: ring::settings_names()[index],
-            hint: label(["windowsSettingsHint", "hubSettingsHint"][index]),
-            icon: [7, 8][index],
+            name: ring::settings_names()[action],
+            hint: label(["windowsSettingsHint", "hubSettingsHint"][action]),
+            icon: [7, 8][action],
             index,
         }
     }
@@ -90,7 +92,40 @@ impl<'a> Capsule<'a> {
 const PILL_PADDING: f32 = 7.;
 const PILL_GAP: f32 = 4.;
 const ICON_SIZE: f32 = 28.;
-const KEY_WIDTH: f32 = 17.;
+const KEY_WIDTH: f32 = 19.;
+
+fn pill_icon(
+    c: Palette,
+    glass: bool,
+    light: f32,
+    image: Option<gpui::AnyElement>,
+    icon: usize,
+) -> Div {
+    let icon_fill = if glass {
+        tint(c.surface, c.ink, 0.05 + 0.09 * light)
+    } else {
+        tint(c.surface, c.accent, 0.12 + 0.88 * light)
+    };
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(ICON_SIZE))
+        .rounded_full()
+        .bg(icon_fill)
+        .child(image.unwrap_or_else(|| {
+            glyph(
+                icon,
+                if !glass && light > 0.64 {
+                    c.surface
+                } else {
+                    c.ink
+                },
+            )
+            .into_any_element()
+        }))
+}
 
 fn single_line(value: &str) -> String {
     value.replace(['\n', '\r', '\t', '\0'], " ")
@@ -111,8 +146,7 @@ impl Capsule<'_> {
                     .width,
             )
         };
-        let key = KEY_WIDTH.max(measure((self.index + 1).to_string(), 11., false) + 2.);
-        let space = width - 2. * (1. + PILL_PADDING + PILL_GAP) - ICON_SIZE - key;
+        let space = width - 2. * (1. + PILL_PADDING + PILL_GAP) - ICON_SIZE - KEY_WIDTH;
         measure(single_line(self.name), 13., true) > space
             || measure(single_line(self.hint), 11., false) > space
     }
@@ -155,6 +189,7 @@ fn caption(value: &str, ink: u32, title: bool, reading: Option<f32>) -> Div {
 
 pub struct RingView {
     focus: FocusHandle,
+    editor: Option<editing::Editor>,
     search: results::Search,
     commands: flume::Sender<Command>,
     page: Page,
@@ -174,6 +209,7 @@ pub struct RingView {
     swap: Option<Instant>,
     frame: Instant,
     pills: [ring::Pill; ring::LIMIT],
+    focus_arc: Option<ring::FocusArc>,
     lens_layout: Option<crate::lens::Layout>,
     lenses: Option<std::sync::Arc<gpui::RenderImage>>,
     preparing: Option<gpui::Task<()>>,
@@ -188,14 +224,20 @@ impl RingView {
         window: &mut Window,
         commands: flume::Sender<Command>,
     ) -> Self {
-        cx.observe_window_activation(window, |this, win, _| {
+        cx.observe_window_activation(window, |this, win, cx| {
             if !win.is_window_active() {
+                if let Some(edit) = &mut this.editor {
+                    edit.cancel_drag();
+                    cx.notify();
+                    edit.landing = None;
+                }
                 this.send(Command::Deactivated);
             }
         })
         .detach();
         Self {
             focus: cx.focus_handle(),
+            editor: None,
             search: results::Search::new(cx),
             commands,
             page: Page::Ring,
@@ -214,6 +256,7 @@ impl RingView {
             swap: None,
             frame: Instant::now(),
             pills: Default::default(),
+            focus_arc: None,
             lens_layout: None,
             lenses: None,
             preparing: None,
@@ -241,9 +284,11 @@ impl RingView {
             self.shown = None;
             self.children = Children::default();
             self.pills = Default::default();
+            self.focus_arc = None;
         }
         self.reading = None;
         self.keyboard_selection = false;
+        self.search.categories = Default::default();
         self.page = page;
         self.system_motion = system_motion;
         // Fully expanded search stops requesting frames when idle.
@@ -278,21 +323,28 @@ impl RingView {
     }
 
     fn enter(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.reveal.closing {
+        if self.reveal.closing || self.editor.is_some() {
             return;
         }
         let request = match self.page {
             Page::Ring | Page::Search => {
-                if let Some(&category) = CategoryId::ALL.get(index) {
+                if let Some(&category) = self
+                    .shown
+                    .as_ref()
+                    .and_then(|c| c.settings.ring_order.get(index))
+                {
                     self.send(Command::Navigate(Some(category)));
                 }
                 return;
             }
-            Page::Children(CategoryId::Settings) if index == 1 => {
-                self.send(Command::Settings);
-                return;
+            Page::Children(CategoryId::Settings) if index < 2 => {
+                let Some(config) = &self.shown else { return };
+                if ring::settings_action(index, config.settings.hub_first) == 1 {
+                    self.send(Command::Settings);
+                    return;
+                }
+                Request::WindowsSettings
             }
-            Page::Children(CategoryId::Settings) if index == 0 => Request::WindowsSettings,
             Page::Children(CategoryId::Settings) => return,
             Page::Children(category) => {
                 let Some(shown) = self.shown.clone() else {
@@ -355,8 +407,11 @@ impl RingView {
                 self.keyboard_selection = true;
             }
             Page::Children(id) => {
-                let snapshot = runtime::snapshot();
-                if let Some(c) = snapshot.config.categories.iter().find(|c| c.id == id) {
+                if let Some(c) = self
+                    .shown
+                    .as_ref()
+                    .and_then(|cfg| cfg.categories.iter().find(|c| c.id == id))
+                {
                     let count = ring::entries(c).len();
                     if !wheel || count > ring::LIMIT {
                         self.children.advance(count, forward, wheel);
@@ -368,7 +423,11 @@ impl RingView {
         }
     }
 
-    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.is_some() {
+            self.editor_key(event, window, cx);
+            return;
+        }
         if self.reveal.closing {
             return;
         }
@@ -386,6 +445,7 @@ impl RingView {
         match k.key.as_str() {
             "left" | "up" => self.advance(false, false),
             "right" | "down" => self.advance(true, false),
+            key if event.is_held && crate::arrangement::shortcut(key).is_some() => {}
             _ if event.is_held => return,
             "escape" | "backspace" => self.send(Command::Navigate(None)),
             "enter" => match self.page {
@@ -397,10 +457,17 @@ impl RingView {
                 Page::Children(_) => self.enter(self.children.selected, cx),
                 Page::Search => (),
             },
-            "1" | "2" | "3" | "4" | "5" | "6" if self.page == Page::Ring => {
-                self.enter((k.key.as_bytes()[0] - b'1') as usize, cx)
+            key => {
+                let Some(slot) = crate::arrangement::shortcut(key) else {
+                    return;
+                };
+                if self.page == Page::Ring && slot >= 6 {
+                    return;
+                }
+                if let Some(index) = self.index_at(slot) {
+                    self.enter(index, cx)
+                }
             }
-            _ => return,
         }
         cx.stop_propagation();
         cx.notify();
@@ -444,7 +511,7 @@ impl RingView {
     ) -> Div {
         let glass = self.lens_layout.is_some();
         let c = c.capsule(glass);
-        let expansion = self.pills[slot].expansion;
+        let expansion = self.pills[slot].openness();
         let Capsule {
             image,
             name,
@@ -482,52 +549,36 @@ impl RingView {
         } else {
             capsule(c, light)
         };
-        let icon_fill = if glass {
-            tint(c.surface, c.ink, 0.05 + 0.09 * light)
-        } else {
-            tint(c.surface, c.accent, 0.12 + 0.88 * light)
-        };
         body.px(px(PILL_PADDING))
             .gap(px(PILL_GAP))
             .when(self.page != Page::Search, |d| d.cursor_pointer())
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(ICON_SIZE))
-                    .rounded_full()
-                    .bg(icon_fill)
-                    .child(image.unwrap_or_else(|| {
-                        glyph(
-                            icon,
-                            if !glass && light > 0.64 {
-                                c.surface
-                            } else {
-                                c.ink
-                            },
-                        )
-                        .into_any_element()
-                    })),
-            )
+            .child(pill_icon(c, glass, light, image, icon))
             .child(text)
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .min_w(px(KEY_WIDTH))
-                    .h(px(17.))
-                    .rounded_full()
-                    .bg(rgb(if glass { c.surface } else { c.background }))
-                    .border_1()
-                    .border_color(tint(c.line, c.accent, light))
-                    .text_color(tint(c.muted, c.accent, light))
-                    .text_size(px(11.))
-                    .child((index + 1).to_string()),
-            )
+            .child(if self.repositioning() {
+                // Reserve the same caption width while the key stays at the slot.
+                div().flex_none().w(px(KEY_WIDTH))
+            } else {
+                Self::keycap(c, slot, light)
+            })
+    }
+
+    fn keycap(c: Palette, slot: usize, light: f32) -> Div {
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(KEY_WIDTH))
+            .h(px(20.))
+            .rounded(px(crate::theme::CONTROL_RADIUS))
+            .bg(tint(c.surface, c.background, 0.72))
+            .border_1()
+            .border_b_2()
+            .border_color(tint(c.line, c.accent, 0.12 + light * 0.64))
+            .text_color(tint(c.muted, c.accent, light))
+            .text_size(px(11.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child((slot + 1).to_string())
     }
 
     fn hover(&mut self, position: Point<Pixels>, index: Option<usize>, cx: &mut Context<Self>) {
@@ -588,15 +639,24 @@ impl RingView {
         (x, y): (f32, f32),
         cx: &mut Context<Self>,
     ) -> Div {
-        self.control(c, false, Control::Hub, glass)
+        let hit = ring::BACK_HIT_SIZE;
+        div()
             .absolute()
-            .left(px(x - 14.))
-            .top(px(y - 14.))
-            .size(px(28.))
+            .group("back")
+            .left(px(x - hit / 2.))
+            .top(px(y - hit / 2.))
+            .size(px(hit))
+            .flex()
+            .items_center()
             .justify_center()
             .cursor_pointer()
-            .hover(move |d| d.border_color(rgb(c.accent)))
-            .child(glyph(10, c.ink))
+            .child(
+                self.control(c, false, Control::Hub, glass)
+                    .size(px(28.))
+                    .justify_center()
+                    .group_hover("back", move |d| d.border_color(rgb(c.accent)))
+                    .child(glyph(10, c.ink)),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -627,18 +687,23 @@ impl RingView {
     }
 
     fn search(
-        &self,
+        &mut self,
         c: Palette,
         cx: &mut Context<Self>,
         progress: f32,
-        categories: &[Category],
+        config: &data_logic::config::Config,
         glass: bool,
     ) -> Div {
-        let width = 248. + 188. * progress;
+        let width = 248. + (ring::SEARCH_WIDTH - 248.) * progress;
         let mut chips = div().flex().gap(px(8.));
-        for (i, category) in categories.iter().enumerate() {
+        for (i, &id) in config.settings.ring_order.iter().enumerate() {
+            let category = &config.categories[id as usize];
+            let selected = self.search.categories.0 == Some(i);
+            let active =
+                selected || (self.search.categories.0.is_none() && id == CategoryId::Search);
             chips = chips.child(
-                self.control(c, i == 4, Control::Chip, glass)
+                self.control(c, active, Control::Chip, glass)
+                    .when(selected, |d| d.border_2().border_color(rgb(c.accent)))
                     .size(px(38.))
                     .justify_center()
                     .when(self.page == Page::Search, |d| {
@@ -653,8 +718,8 @@ impl RingView {
                             )
                     })
                     .child(glyph(
-                        super::orbit::category_icon(category, i),
-                        if i == 4 { c.accent } else { c.ink },
+                        super::orbit::category_icon(category, id as usize),
+                        if active { c.accent } else { c.ink },
                     )),
             );
         }
@@ -695,6 +760,14 @@ impl Render for RingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = runtime::snapshot();
         let glass = runtime::glass_enabled(&snapshot.config.settings.theme);
+        let config = self
+            .editor
+            .as_ref()
+            .and_then(|e| e.preview.clone())
+            .unwrap_or_else(|| snapshot.config.clone());
+        self.shown = Some(config.clone());
+        let editing = self.editor.is_some();
+        let origin = self.ring_origin();
         if !glass {
             self.sync_glass(None, window, cx);
         }
@@ -730,20 +803,31 @@ impl Render for RingView {
         }
         let mix = self.search_transition.advance(searching, dt);
         let sweep = ring::sweep(now - self.opened, motion, mix);
-        if window.is_window_active()
-            && (sweep.is_some() || (motion && (progress < 1. || self.reveal.closing)))
+        if motion
+            && self.reveal.needs_frame(
+                progress,
+                self.search_transition.ring_active(searching),
+                window.is_window_active(),
+                editing,
+            )
         {
             window.request_animation_frame();
         }
         let mut root = div()
             .relative()
-            .size(px(MID * 2.))
+            .size_full()
             .track_focus(&self.focus)
             .opacity(progress * (2. - progress))
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| {
+                cx.listener(|this, _, w, cx| {
+                    if this.editor.is_some() {
+                        // Blank space must not commit a child order or steal field focus.
+                        w.prevent_default();
+                        cx.stop_propagation();
+                        return;
+                    }
                     this.send(Command::Close {
                         restore_focus: true,
                         reason: "inside click",
@@ -752,9 +836,19 @@ impl Render for RingView {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|this, _, _, _| this.send(Command::Navigate(None))),
+                cx.listener(|this, _, w, cx| {
+                    if this.editor.is_some() {
+                        w.prevent_default();
+                        cx.stop_propagation();
+                    } else {
+                        this.send(Command::Navigate(None))
+                    }
+                }),
             )
             .on_scroll_wheel(cx.listener(|this, e: &gpui::ScrollWheelEvent, _, cx| {
+                if this.wheel_blocked() {
+                    return;
+                }
                 let y = e.delta.pixel_delta(px(20.)).y;
                 if y != px(0.) {
                     if this.page == Page::Search {
@@ -765,7 +859,10 @@ impl Render for RingView {
                     cx.notify();
                 }
             }));
-        if mix == 0. {
+        if editing {
+            root = self.editor_events(root, cx);
+        }
+        if mix == 0. && !editing {
             // Keep the same native text client when typing directly from either ring.
             root = root.child(
                 div()
@@ -780,20 +877,14 @@ impl Render for RingView {
         }
         if mix > 0. {
             root = root.child(
-                self.search(
-                    material,
-                    cx,
-                    mix * progress,
-                    &snapshot.config.categories,
-                    glass,
-                )
-                .opacity(mix),
+                self.search(material, cx, mix * progress, &config, glass)
+                    .opacity(mix),
             );
         }
         if mix == 1. {
             return root;
         }
-        let categories = &snapshot.config.categories;
+        let categories = &config.categories;
         let parent = self
             .ring_category
             .and_then(|id| categories.iter().find(|cat| cat.id == id));
@@ -809,7 +900,6 @@ impl Render for RingView {
         };
         if parent.is_some() {
             self.children.normalize(count);
-            self.shown = Some(snapshot.config.clone());
         }
         let arrival = ring::arrival(elapsed, 0);
         let orbit = ring::Orbit {
@@ -831,8 +921,13 @@ impl Render for RingView {
             );
         }
         let interactive = !searching && !self.reveal.closing;
-        let mut layer = div().absolute().size_full().opacity((1. - mix) * arrival);
-        let hub = (mix == 0. && !searching).then(|| {
+        let mut layer = div()
+            .absolute()
+            .left(px(origin))
+            .top(px(0.))
+            .size(px(MID * 2.))
+            .opacity((1. - mix) * arrival);
+        let hub = (mix == 0. && !searching && !editing).then(|| {
             let pointer = self
                 .pointer
                 .filter(|_| window.is_window_hovered())
@@ -840,7 +935,7 @@ impl Render for RingView {
             ring::hub_center(pointer, motion)
         });
         let page = self.page;
-        if interactive {
+        if interactive && !editing {
             layer = layer.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if this.page != page || this.pointer == Some(event.position) {
                     return;
@@ -851,8 +946,12 @@ impl Render for RingView {
                 this.hover(event.position, index, cx);
             }));
         }
+        self.update_drag(orbit, now, motion, window);
         let centers = orbit.centers();
+        let mut lifted = None;
+        let mut image = None;
         let mut slots = [Slot::default(); ring::LIMIT];
+        let last_arc = self.focus_arc.take();
         let mut buttons = Vec::with_capacity(orbit.count);
         let previous_reading = self.reading.take();
         let mut still_caption = None;
@@ -861,8 +960,13 @@ impl Render for RingView {
                 continue;
             };
             let content = match parent {
-                None => Capsule::category(&categories[index], index),
-                Some(cat) if cat.id == CategoryId::Settings => Capsule::settings(index),
+                None => {
+                    let id = config.settings.ring_order[index] as usize;
+                    Capsule::category(&categories[id], index)
+                }
+                Some(cat) if cat.id == CategoryId::Settings => {
+                    Capsule::settings(index, config.settings.hub_first)
+                }
                 Some(cat) => Capsule::item(cat, items[index], index, cx),
             };
             let active = if orbit.child {
@@ -877,14 +981,31 @@ impl Render for RingView {
             };
             let pill = &mut self.pills[slot];
             pill.advance(active, dt);
-            let light = pill.brightness(orbit.angle(slot), sweep);
-            let (width, height) = orbit.size(slot, pill.expansion);
-            let (x, y) = centers[slot];
+            let angle = orbit.angle(slot);
+            let light = pill.brightness(angle, sweep);
+            let (width, height) = orbit.size(slot, pill.openness());
+            let arc = if active && motion && !editing {
+                let arc = last_arc.map_or(ring::FocusArc::at(angle), |a| a.advance(angle, dt));
+                self.focus_arc = Some(arc);
+                Some(arc)
+            } else {
+                None
+            };
+            let drag = self.editor.as_ref().and_then(|e| e.drag.as_ref());
+            let moving = drag.is_some_and(|d| d.from == slot);
+            let (x, y) = if let Some(drag) = drag {
+                drag.position(slot, &centers, now, motion)
+            } else if let Some(landing) = self.editor.as_ref().and_then(|e| e.landing.as_ref()) {
+                landing.position(slot, centers[slot], now)
+            } else {
+                centers[slot]
+            };
             slots[slot] = Slot {
                 center: (x, y),
                 size: (width, height),
                 light: light * opacity,
-                guide: pill.expansion * opacity,
+                arc,
+                guide: pill.reach(),
             };
             if opacity == 0. {
                 continue;
@@ -895,7 +1016,7 @@ impl Render for RingView {
                     (f32::from(p.x) - x).abs() <= width / 2.
                         && (f32::from(p.y) - y).abs() <= height / 2.
                 });
-            if interactive && active && (self.keyboard_selection || over) {
+            if interactive && active && !self.dragging() && (self.keyboard_selection || over) {
                 if motion {
                     self.reading = Some(
                         previous_reading
@@ -920,7 +1041,22 @@ impl Render for RingView {
                 .w(px(width))
                 .h(px(height))
                 .opacity(opacity)
-                .when(interactive, |d| {
+                .when(moving, |d| d.shadow_xl().border_color(rgb(material.accent)))
+                .when(interactive && editing, |d| {
+                    d.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &gpui::MouseDownEvent, w, cx| {
+                            cx.stop_propagation();
+                            this.begin_drag(slot, centers[slot], event.position, w, cx);
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(
+                        move |this, e: &MouseMoveEvent, _, cx| {
+                            this.edit_hover(index, e, cx);
+                        },
+                    ))
+                })
+                .when(interactive && !editing, |d| {
                     d.on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
@@ -939,11 +1075,42 @@ impl Render for RingView {
                         },
                     ))
                 });
-            buttons.push(button);
+            let carried = moving
+                || self
+                    .editor
+                    .as_ref()
+                    .and_then(|edit| edit.landing.as_ref())
+                    .is_some_and(|landing| landing.lifted == slot);
+            if carried {
+                if let Some(edit) = self
+                    .editor
+                    .as_ref()
+                    .filter(|edit| edit.can_show_drag_image())
+                {
+                    image = edit.area.drag_image(slot, (x, y), (width, height));
+                }
+                if image.is_none() {
+                    lifted = Some(button);
+                }
+            } else {
+                buttons.push(button)
+            }
         }
+        self.sync_drag_image(image);
         layer = layer
-            .child(track(c, orbit, slots, sweep, hub, glass))
+            .child(track(
+                c,
+                orbit,
+                slots,
+                sweep,
+                hub,
+                glass,
+                progress * arrival * (1. - mix),
+            ))
             .children(buttons);
+        if self.repositioning() {
+            layer = self.drag_overlay(layer, orbit, material).children(lifted);
+        }
         if orbit.child {
             if let Some(center) = hub.filter(|_| interactive) {
                 layer = layer.child(self.back_button(material, glass, center, cx));
@@ -988,6 +1155,12 @@ impl Render for RingView {
                 .child(div().text_xs().text_color(rgb(c.muted)).child(hint)),
             );
         }
-        root.child(layer)
+        if editing {
+            layer = self.edit_hub(layer, material, glass, cx);
+            root = root.child(layer);
+            self.tools(root, material, glass, motion, window, cx)
+        } else {
+            root.child(layer)
+        }
     }
 }

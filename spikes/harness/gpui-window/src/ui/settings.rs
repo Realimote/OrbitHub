@@ -32,6 +32,8 @@ impl Session {
         cx: &mut AsyncApp,
         _conflicts: u8,
         _system_motion: bool,
+        _launcher: WindowHandle<super::view::RingView>,
+        _area: Option<crate::layout::EditArea>,
     ) -> Result<(), String> {
         if let Some(handle) = self.window {
             if handle

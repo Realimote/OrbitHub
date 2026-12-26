@@ -25,7 +25,7 @@
 
 | 内容 | 预览 | 源文件与交付物 |
 | --- | --- | --- |
-| 启动器 | [主环示意图](assets/orbit-hub-ring.svg) | [浅色图标](assets/orbit-hub-light.svg) · [深色图标](assets/orbit-hub-dark.svg) · [透明图形](assets/orbit-hub.svg) · [Windows ICO](assets/orbit-hub.ico) |
+| 启动器 | [主环示意图](assets/orbit-hub-ring.svg) | [浅色图标](assets/orbit-hub-light.svg) · [深色图标](assets/orbit-hub-dark.svg) · [透明图形](assets/orbit-hub.svg) · [等待动画](assets/orbit-hub-dynamic.svg) · [Windows ICO](assets/orbit-hub.ico) |
 | 运行时架构 | [PNG](assets/orbit-hub-runtime.png) | [交互图](diagrams/orbit-hub-runtime.html) · [JSON](diagrams/orbit-hub-runtime.architecture.json) |
 | 星环与搜索状态机 | [PNG](assets/orbit-hub-state.png) | [交互图](diagrams/orbit-hub-state.html) · [JSON](diagrams/orbit-hub-state.lifecycle.json) |
 

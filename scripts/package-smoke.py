@@ -1,4 +1,5 @@
-"""Package a portable, unsigned Phase 3D manual test. No installer or publishing."""
+"""Package the current unsigned Windows acceptance build separately from releases."""
+import re
 from hashlib import sha256
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -7,6 +8,10 @@ root = Path(__file__).resolve().parents[1]
 target = root / "target"
 exe = (target / "x86_64-pc-windows-msvc/release/OrbitHub.exe").read_bytes()
 guide = (root / "docs/PHASE-3D-SMOKE.md").read_text(encoding="utf-8")
+# Keep the package and START-HERE on the same acceptance phase.
+phase = re.search(r"\bPhase (\d+[A-Z]?)\b", guide.partition("\n")[0])
+if not phase:
+    raise SystemExit("Expected a Phase number in the smoke checklist heading")
 files = {
     "OrbitHub.exe": exe,
     "portable.txt": b"",
@@ -26,7 +31,9 @@ popd
 files["SHA256SUMS.txt"] = "".join(
     f"{sha256(data).hexdigest()}  {name}\r\n" for name, data in files.items()
 ).encode("ascii")
-out = target / "OrbitHub-Phase3D-x64.zip"
+dest = target / "packages" / "smoke"
+dest.mkdir(parents=True, exist_ok=True)
+out = dest / f"OrbitHub_Phase{phase[1]}_x64-smoke.zip"
 with ZipFile(out, "w", ZIP_DEFLATED) as archive:
     for name, data in files.items():
         archive.writestr(name, data)

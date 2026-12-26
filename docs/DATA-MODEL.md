@@ -42,7 +42,7 @@
 ```
 
 - `schemaVersion`：整数，当前 `1`。本轮 schema 变更没有已发布版本，不需要迁移；手写配置里的旧字段按未知字段 round-trip 保留。
-- `categories`：必须正好六项，id 固定，顺序固定；名称/图标可改。
+- `categories`：必须正好六项，id 和存储顺序固定，显示顺序由 `settings.ringOrder` 指定。名称和图标可改。
 - `name`：`null` = 当前语言的默认名；字符串 = 用户改名，**不随语言切换**。
 - `icon`：对象形式（见 §6）；分类与条目同一套。
 - `search` 和 `settings` 的 `items` 为空；输入框和两个系统动作由后端注入，不能从配置删除。
@@ -56,6 +56,9 @@
 {
   "settings": {
     "language": "system",
+    "ringOrder": ["files", "websites", "applications", "terminal", "search", "settings"],
+    "hubFirst": false,
+    "editorAlwaysOnTop": true,
     "theme": {
       "layout": "ring",
       "mode": "system",
@@ -103,11 +106,14 @@
 
 | 字段 | 类型/枚举 | 说明 |
 |---|---|---|
+| `ringOrder` | 六个分类 ID 的排列 | 按顺时针位置保存，每个 ID 恰好一次。旧配置缺省沿用分类数组顺序 |
+| `hubFirst` | boolean | 为真时环聚设置排在 Windows 设置之前，缺省 false |
+| `editorAlwaysOnTop` | boolean | 编辑模式窗口置顶，缺省 true。关闭后其他应用可遮挡编辑窗口，普通模式仍置顶 |
 | `language` | `system` / `zh-CN` / `en-US` | 首次跟系统；设置页可覆盖 |
 | `theme.layout` | `ring` / `list` | v0.1 只实现 `ring`；`list` 值接受但回退 `ring` + 警告 |
 | `theme.mode` | `system` / `light` / `dark` | |
-| `theme.accent` | 内置强调色 | 默认 `blue`，可选 `violet` / `emerald` / `amber` / `rose` / `slate` / `monet`。最后一项根据 Wallpaper Engine 本地图片或预览、Windows 壁纸依次尝试生成深浅配色。读取失败时临时使用蓝色，不改写选择。旧版不认识新枚举值，降级前先选择固定预设。 |
-| `theme.liquidGlass` | boolean | 实验性主副环胶囊材质，默认 false。旧配置缺省时关闭，设置页切换后自动保存 |
+| `theme.accent` | 内置强调色 | 默认 `blue`（青蓝），可选 `violet` / `emerald`（青瓷） / `amber` / `rose` / `slate` / `monet`。最后一项根据 Wallpaper Engine 本地图片或预览、Windows 壁纸依次尝试生成深浅配色。读取失败时临时使用 `blue`，不改写选择。旧版不认识新枚举值，降级前先选择固定预设。 |
+| `theme.liquidGlass` | boolean | 实验性星环、搜索和编辑组件材质，默认 false。旧配置缺省时关闭，设置页切换后自动保存 |
 | `theme.reducedMotion` | `system` / `reduce` / `allow` | 跟随系统默认 |
 | `takeover.winTap` | boolean | 是否接管裸 Win |
 | `takeover.winS` | boolean | 是否接管 Win+S |
@@ -135,11 +141,12 @@
 
 ### 3.2 Combo 语法
 
-- 规范形式：`Alt+Space`、`Ctrl+Shift+K`、`F9`。
+- 规范形式：`Alt+Space`、`Ctrl+Shift+K`、`Alt+F9`。
 - 修饰键：`Ctrl` / `Alt` / `Shift`；v1 兜底组合不使用裸 Win（Win+key 保留给系统触发器）。
 - 普通组合至少包含 Ctrl（或 Control）、Alt、Shift 之一，以 + 连接，忽略大小写及分隔符两侧空格。主键支持 A–Z、0–9、F1–F24（保留 F12）、Space、Tab、Enter、Esc、Home、End、Insert、Delete、方向键（Left/Right/Up/Down）、PageUp、PageDown。Win 触发器单独配置。
 - 拒绝裸键、重复修饰键及多个生效动作共用同一组合。系统注册冲突仅影响对应动作，保留配置并提示。toggleList 不参与注册。
-- 冲突：注册失败或与另一动作重复时，设置页 inline 报错，不静默覆盖。
+- 保留应用内组合键，包括 Ctrl 搭配 Enter、↑、↓、A、C、V、X，Ctrl+Shift+C，以及 Shift 搭配 Enter、Tab、空格、方向键、Home、End、字母或数字。快捷键编辑器拒绝保存这些绑定。读取旧配置或手改文件时保留原值，给出警告并跳过该组合的全局注册，其他配置正常加载。
+- 注册失败或与另一动作重复时，设置页就地报错，不静默覆盖。
 
 ---
 
@@ -163,8 +170,8 @@
 | `system` | 恒为 `true`；v1 不开放增删 |
 | `items` | 该分类的条目；search/settings 为空 |
 
-- 六类顺序 = 数组顺序；v1 不允许改分类顺序/数量。
-- 条目排序在设置页做（v0.1 用上/下移按钮，拖拽 v0.2）。
+- 六个分类在数组中的位置不动。编辑模式排序只修改显示顺序，配置版本仍为 1。
+- 副环按 UUID 调整启用项顺序，停用项和隐藏 group 留在原位置。超过八项时按当前可见位置补位，允许跨数组末尾。设置框也支持上移、下移。
 - `settings` 的两个系统动作不在这里；由后端固定注入。
 - `search` 的输入框不由 items 表示。
 
@@ -273,7 +280,7 @@
 }
 ```
 
-- `action`：`win-settings`（`ms-settings:`）/ `orbithub-settings`（打开设置窗口）。
+- `action`：`win-settings`（`ms-settings:`）/ `orbithub-settings`（进入编辑模式）。
 - 仅 Settings 子环使用；由后端注入，配置不持久化；不可编辑/删除。
 - 手写配置里出现 `system` 项：丢弃 + 校验警告（不崩溃、不渲染）。
 
@@ -315,7 +322,7 @@
 保存/导入时：
 
 - `schemaVersion` 支持；未来版本拒绝并保留文件。
-- 六类 id 恰好一次，顺序固定；`name` 为 `null` 或非空字符串；图标引用合法。
+- 六类 id 恰好一次，存储顺序固定，显示顺序也必须是六类的完整排列；`name` 为 `null` 或非空字符串；图标引用合法。
 - Item id 唯一；type 合法；名称非空；`app.origin ∈ manual|imported`。
 - folder：绝对路径；存在性在保存时警告、启动时确认；网络盘/移动盘/未挂载 VHD 不视为错误。
 - url：http/https；URL 解析失败报错。
@@ -371,6 +378,7 @@ load config.json
   "schemaVersion": 1,
   "settings": {
     "language": "system",
+    "editorAlwaysOnTop": true,
     "theme": { "layout": "ring", "mode": "system", "accent": "blue", "liquidGlass": false, "reducedMotion": "system" },
     "takeover": { "winTap": true, "winS": true, "gameMode": false, "gameExecutables": [] },
     "hotkeys": { "openMainFallback": "Alt+Space", "openSearchFallback": null, "toggleList": null, "openSettings": null, "pauseTakeover": null },

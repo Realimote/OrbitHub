@@ -515,7 +515,7 @@ pub fn is_valid_uuid(value: &str) -> bool {
     })
 }
 
-fn normalize_path_key(value: &str) -> String {
+pub fn normalize_path_key(value: &str) -> String {
     let mut key = value.trim().replace('\\', "/").to_lowercase();
     // Trailing separators are cosmetic for dedup, but keep drive roots such as
     // `d:/` (and `/`) intact — they are not the same target as `d:`.
@@ -933,6 +933,15 @@ impl Default for LoggingSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Clockwise display order, independent of the canonical categories array.
+    #[serde(rename = "ringOrder")]
+    pub ring_order: [CategoryId; 6],
+    /// Display Orbit Hub before Windows in the settings subring.
+    #[serde(rename = "hubFirst")]
+    pub hub_first: bool,
+    /// Keep the inline editor above ordinary windows. Browse mode always stays on top.
+    #[serde(rename = "editorAlwaysOnTop")]
+    pub editor_always_on_top: bool,
     /// UI language.
     pub language: Language,
     /// Theme settings.
@@ -957,6 +966,9 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            ring_order: CategoryId::ALL,
+            hub_first: false,
+            editor_always_on_top: true,
             language: Language::System,
             theme: ThemeSettings::default(),
             takeover: TakeoverSettings::default(),

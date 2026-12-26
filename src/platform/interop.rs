@@ -31,8 +31,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
     IsWindow, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
-    GWL_STYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_SHOWWINDOW, SW_HIDE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_THICKFRAME,
+    GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_THICKFRAME,
 };
 
 use crate::layout::{self, PhysicalRect};
@@ -400,14 +401,56 @@ pub fn stage_launcher_window(hwnd: HWND, rect: &PhysicalRect) -> PlatformResult<
             call: "SetWindowRgn(stage launcher)",
         });
     }
+    position_launcher(hwnd, rect)
+}
+
+fn window_band(topmost: bool) -> HWND {
+    if topmost {
+        HWND_TOPMOST
+    } else {
+        HWND_NOTOPMOST
+    }
+}
+
+/// A config event can also signal unrelated changes. Leave the z-order alone
+/// in that case, especially when the editor is behind the user's current app.
+pub(super) fn sync_editor_topmost(hwnd: HWND, enabled: bool) -> PlatformResult<()> {
+    // SAFETY: controller owns this live window on the calling thread.
+    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+    if (style & WS_EX_TOPMOST.0 != 0) == enabled {
+        return Ok(());
+    }
+    // SAFETY: only z-order changes. The editor keeps its region and focus.
+    check("SetWindowPos(editor z-order)", unsafe {
+        SetWindowPos(
+            hwnd,
+            Some(window_band(enabled)),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    })
+}
+
+/// Ordinary rings and the temporary drag image always use the topmost band.
+pub fn position_launcher(hwnd: HWND, rect: &PhysicalRect) -> PlatformResult<()> {
+    position_window(hwnd, rect, true)
+}
+
+pub(super) fn position_window(
+    hwnd: HWND,
+    rect: &PhysicalRect,
+    topmost: bool,
+) -> PlatformResult<()> {
     check(
-        "SetWindowPos(stage launcher)",
-        // SAFETY: our own HWND; the rect comes from the pure layout module and is
-        // already clamped to the monitor work area.
+        "SetWindowPos(launcher)",
+        // SAFETY: our own HWND. Only a drag image may extend past the work area.
         unsafe {
             SetWindowPos(
                 hwnd,
-                Some(HWND_TOPMOST),
+                Some(window_band(topmost)),
                 rect.x,
                 rect.y,
                 rect.width,
@@ -416,6 +459,26 @@ pub fn stage_launcher_window(hwnd: HWND, rect: &PhysicalRect) -> PlatformResult<
             )
         },
     )
+}
+
+/// Clip the unused strip without moving or resizing the GPUI swap chain.
+pub fn clip_editor(hwnd: HWND, window: PhysicalRect, visible: PhysicalRect) -> PlatformResult<()> {
+    let x = visible.x - window.x;
+    // SAFETY: both rectangles are derived from the same monitor and ring.
+    let region = unsafe { CreateRectRgn(x, 0, x + visible.width, visible.height) };
+    if region.is_invalid() {
+        return Err(PlatformError::False {
+            call: "CreateRectRgn(editor)",
+        });
+    }
+    // SAFETY: Windows takes ownership on success only.
+    if unsafe { SetWindowRgn(hwnd, Some(region), true) } == 0 {
+        let _ = unsafe { DeleteObject(region.into()) };
+        return Err(PlatformError::False {
+            call: "SetWindowRgn(editor)",
+        });
+    }
+    Ok(())
 }
 
 /// Restore the normal launcher region after acquiring foreground keyboard input.
@@ -519,6 +582,15 @@ pub fn client_animations() -> bool {
     }
 }
 
+pub(crate) fn picker_owner() -> Option<HWND> {
+    foreground_window().filter(|window| {
+        let mut pid = 0;
+        // SAFETY: pid is a live out-parameter. A stale HWND leaves it zero.
+        unsafe { GetWindowThreadProcessId(*window, Some(&mut pid)) };
+        pid == std::process::id()
+    })
+}
+
 /// Run from a dedicated picker thread or the tray STA. Both the label and
 /// extension pattern are supplied by the application, never by the file.
 pub(crate) fn pick_file(hwnd: HWND, title: &'static str, pattern: &str) -> Option<Vec<u16>> {
@@ -527,12 +599,19 @@ pub(crate) fn pick_file(hwnd: HWND, title: &'static str, pattern: &str) -> Optio
         GetOpenFileNameW, OFN_DONTADDTORECENT, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
         OFN_PATHMUSTEXIST, OPENFILENAMEW,
     };
+    // The inline editor may be topmost. Own the dialog so it appears above
+    // the editor and returns focus there. Keep an explicit tray owner intact.
+    let owner = if hwnd.is_invalid() {
+        picker_owner().unwrap_or_default()
+    } else {
+        hwnd
+    };
     let filter: Vec<u16> = format!("{pattern}\0{pattern}\0\0").encode_utf16().collect();
     let mut buffer = vec![0; 32768];
     let title = windows::core::HSTRING::from(crate::labels::label(title));
     let mut dialog = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: hwnd,
+        hwndOwner: owner,
         lpstrTitle: windows::core::PCWSTR(title.as_ptr()),
         lpstrFilter: windows::core::PCWSTR(filter.as_ptr()),
         lpstrFile: PWSTR(buffer.as_mut_ptr()),
@@ -547,4 +626,29 @@ pub(crate) fn pick_file(hwnd: HWND, title: &'static str, pattern: &str) -> Optio
     }
     buffer.truncate(buffer.iter().position(|&c| c == 0)?);
     Some(buffer)
+}
+
+/// The drag image never takes input, even during its return animation.
+pub(super) fn prepare_drag_image(window: &Window) -> PlatformResult<HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetLayeredWindowAttributes, LWA_ALPHA, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
+    };
+    let hwnd = window_hwnd(window)?;
+    apply_launcher_styles(hwnd)?;
+    // SAFETY: this is the hidden GPUI popup just created on this thread.
+    // WS_EX_LAYERED + WS_EX_TRANSPARENT forwards hit tests to underlying windows.
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let flags = WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+        if SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | flags.0) as isize) == 0 {
+            return Err(PlatformError::False {
+                call: "SetWindowLongPtrW(drag image)",
+            });
+        }
+        check(
+            "SetLayeredWindowAttributes",
+            SetLayeredWindowAttributes(hwnd, Default::default(), 255, LWA_ALPHA),
+        )?;
+    }
+    Ok(hwnd)
 }

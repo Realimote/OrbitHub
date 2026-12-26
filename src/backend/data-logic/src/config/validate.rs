@@ -340,6 +340,16 @@ fn validate_categories(
     state: &mut ValidationState,
     report: &mut ValidationReport,
 ) {
+    if !CategoryId::ALL
+        .iter()
+        .all(|id| config.settings.ring_order.contains(id))
+    {
+        report.error(
+            IssueCode::CategoryOrder,
+            "settings.ringOrder",
+            "ringOrder must contain each category once".to_owned(),
+        );
+    }
     if config.categories.len() != CategoryId::ALL.len() {
         report.error(
             IssueCode::CategoriesCount,
@@ -669,7 +679,12 @@ fn validate_settings(
         let (text, path) = action.binding(&settings.hotkeys);
         let Some(text) = text else { continue };
         match Combo::parse(text) {
-            Some(combo) if !seen.contains(&combo) => seen.push(combo),
+            Some(combo) if !seen.contains(&combo) => {
+                if combo.reserved() {
+                    report.warning(IssueCode::InvalidHotkey, path, "reserved by local controls");
+                }
+                seen.push(combo);
+            }
             _ if text.trim().is_empty() => {
                 report.error(IssueCode::EmptyHotkey, path, "empty combination")
             }
@@ -1082,6 +1097,18 @@ mod tests {
     }
 
     #[test]
+    fn ring_order_must_be_a_permutation() {
+        let mut config = valid_config();
+        config.settings.ring_order.reverse();
+        assert!(!validate_struct(&config, &ValidationContext::empty()).has_errors());
+        config.settings.ring_order[0] = config.settings.ring_order[1];
+        assert!(has_code(
+            &validate_struct(&config, &ValidationContext::empty()),
+            IssueCode::CategoryOrder
+        ));
+    }
+
+    #[test]
     fn duplicate_category_id_is_an_error() {
         let mut config = valid_config();
         config.categories[1].id = CategoryId::Files;
@@ -1397,6 +1424,39 @@ mod tests {
         };
         let report = validate_struct(&config, &ctx);
         assert!(!has_code(&report, IssueCode::IconAssetMissing));
+    }
+
+    #[test]
+    fn legacy_local_shortcuts_warn_without_invalidating_the_entire_file() {
+        let mut cfg = valid_config();
+        for key in [
+            "Ctrl+Enter",
+            "Ctrl+Up",
+            "Control + Down",
+            "ctrl+v",
+            "Shift+Ctrl+C",
+            "Shift+Tab",
+            "Shift+Enter",
+            "Shift+A",
+            "Shift+Left",
+        ] {
+            cfg.settings.hotkeys.open_search_fallback = Some(key.into());
+            let report = validate_struct(&cfg, &ValidationContext::empty());
+            assert!(report.is_valid());
+            assert!(
+                report
+                    .issues
+                    .iter()
+                    .any(|i| i.code == IssueCode::InvalidHotkey),
+                "{key}"
+            );
+        }
+        for key in ["Ctrl+Alt+Space", "Ctrl+Shift+F", "Alt+Down"] {
+            cfg.settings.hotkeys.open_search_fallback = Some(key.into());
+            assert!(validate_struct(&cfg, &ValidationContext::empty())
+                .issues
+                .is_empty());
+        }
     }
 
     #[test]

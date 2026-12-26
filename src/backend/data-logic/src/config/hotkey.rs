@@ -18,6 +18,20 @@ impl Combo {
         packed >> 16 == self.key && packed & 0xffff == self.modifiers
     }
 
+    /// A legacy binding may be read and displayed, but must not take the
+    /// keystroke away from the foreground application via RegisterHotKey.
+    pub fn reserved(self) -> bool {
+        match self.modifiers {
+            // Ctrl: finish, elevate, reorder, select all and clipboard.
+            2 => matches!(self.key, 13 | 0x26 | 0x28 | 0x41 | 0x43 | 0x56 | 0x58),
+            // Shift: navigation, locate result, text selection and typing.
+            4 => matches!(self.key, 9 | 13 | 0x20 | 0x23..=0x28 | 0x30..=0x39 | 0x41..=0x5a),
+            // Ctrl+Shift+C copies the selected search result.
+            6 => self.key == 0x43,
+            _ => false,
+        }
+    }
+
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.to_ascii_uppercase();
         let mut parts = text.split('+').map(str::trim);

@@ -289,6 +289,22 @@ pub fn files(
         .collect()
 }
 
+/// An empty search keeps text focus while navigating the six category chips.
+#[derive(Default)]
+pub struct Categories(pub Option<usize>);
+
+impl Categories {
+    pub fn navigate(&mut self, key: &str, control: bool, shift: bool) -> bool {
+        let forward = match (control, shift, key) {
+            (false, false, "right" | "down" | "tab") => true,
+            (false, false, "left" | "up") | (false, true, "tab") => false,
+            _ => return false,
+        };
+        self.0 = crate::ring::step(self.0, 6, forward);
+        true
+    }
+}
+
 #[derive(Default)]
 pub struct Results {
     pub generation: u64,
@@ -322,6 +338,9 @@ impl Results {
         self.rows
             .get(self.selected)
             .filter(|row| self.chosen || row.target != Target::Web)
+    }
+    pub fn matches_action(&self, generation: u64, row: &Row) -> bool {
+        self.generation == generation && self.active() == Some(row)
     }
     pub fn select(&mut self, index: usize) {
         if index < self.rows.len() {
@@ -460,6 +479,44 @@ mod tests {
         r.merge(0, files("stale", None, 8));
         assert!(r.rows.is_empty());
     }
+    #[test]
+    fn menu_action_requires_the_same_selection_and_query() {
+        let mut results = Results::default();
+        results.merge(0, local("emu", &Config::default(), &[app("emu", 1)]));
+        results.select(1);
+        let row = results.active().unwrap().clone();
+        results.merge(0, files("emu", None, 8));
+        assert!(results.matches_action(0, &row));
+        results.select(0);
+        assert!(!results.matches_action(0, &row));
+        results.clear();
+        results.merge(1, vec![row.clone()]);
+        results.select(0);
+        assert!(!results.matches_action(0, &row));
+    }
+
+    #[test]
+    fn empty_query_navigation_wraps_without_consuming_text_or_chords() {
+        let mut categories = Categories::default();
+        for key in ["1", "a", "space", "enter"] {
+            assert!(!categories.navigate(key, false, false));
+        }
+        assert!(!categories.navigate("left", false, true));
+        assert!(!categories.navigate("down", true, false));
+        assert_eq!(categories.0, None);
+        for (key, shift, expected) in [
+            ("tab", true, 5),
+            ("right", false, 0),
+            ("down", false, 1),
+            ("up", false, 0),
+            ("left", false, 5),
+            ("tab", false, 0),
+        ] {
+            assert!(categories.navigate(key, false, shift));
+            assert_eq!(categories.0, Some(expected));
+        }
+    }
+
     #[test]
     fn web_requires_deliberate_selection_even_if_it_is_the_only_match() {
         let mut r = Results::default();

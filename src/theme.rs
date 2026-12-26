@@ -12,39 +12,14 @@ pub struct Palette {
     pub surface: u32,
     pub ink: u32,
     pub accent: u32,
+    /// Small location marks only. Text and actions use ink and accent.
+    pub mark: u32,
     pub line: u32,
     pub shadow: u32,
     pub muted: u32,
 }
 
 impl Palette {
-    /// Windows-style neutral layers. Preserve the wallpaper's tonal surfaces.
-    pub fn settings(self, monet: bool) -> Self {
-        if monet {
-            self
-        } else if self.dark {
-            Self {
-                background: 0x202020,
-                surface: 0x2d2d2d,
-                line: 0x484848,
-                muted: 0xc8c8c8,
-                ink: 0xf5f5f5,
-                shadow: 0x000000,
-                ..self
-            }
-        } else {
-            Self {
-                background: 0xf3f3f3,
-                surface: 0xffffff,
-                line: 0xd8d8d8,
-                muted: 0x606060,
-                ink: 0x1b1b1b,
-                shadow: 0x000000,
-                ..self
-            }
-        }
-    }
-
     /// Resolve the entire pill, including glyphs and keycaps, independently of the track.
     pub fn capsule(self, glass: bool) -> Self {
         if !glass {
@@ -56,6 +31,7 @@ impl Palette {
             surface: 0xfafafa,
             ink: 0x050505,
             accent: 0x363636,
+            mark: 0x363636,
             line: 0xbcbcbc,
             shadow: 0x000000,
             muted: 0x121212,
@@ -79,56 +55,67 @@ pub fn section_progress(elapsed: Duration, motion: bool) -> f32 {
     1. - (1. - t).powi(3)
 }
 
-pub fn accent_color(accent: ThemeAccent, dark: bool) -> u32 {
-    let (light_accent, dark_accent) = match accent {
-        ThemeAccent::Blue | ThemeAccent::Monet => (0x1456c5, 0x77cfff),
-        ThemeAccent::Violet => (0x6734c9, 0xbba2ff),
-        ThemeAccent::Emerald => (0x04705f, 0x59dfbf),
-        ThemeAccent::Amber => (0x975000, 0xffca65),
-        ThemeAccent::Rose => (0xad2053, 0xff92ae),
-        ThemeAccent::Slate => (0x455970, 0xb3c9df),
-    };
-    if dark {
-        dark_accent
-    } else {
-        light_accent
-    }
-}
-
 pub fn palette(theme: &ThemeSettings, dark_system: bool) -> Palette {
     let dark = match theme.mode {
         ThemeMode::System => dark_system,
         ThemeMode::Dark => true,
         ThemeMode::Light => false,
     };
-    let accent = accent_color(theme.accent, dark);
+    preset(theme.accent, dark)
+}
+
+/// The blog's Xuan paper, celadon and ink tokens. Keep the existing config IDs.
+/// The second paper tone sits behind controls and under the keycaps.
+pub fn preset(accent: ThemeAccent, dark: bool) -> Palette {
+    let (day, night) = match accent {
+        ThemeAccent::Blue | ThemeAccent::Monet => (0x275f63, 0x8fb8c7),
+        ThemeAccent::Violet => (0x674477, 0xc6add8),
+        ThemeAccent::Emerald => (0x1f5a56, 0x91c6b2),
+        ThemeAccent::Amber => (0x854c17, 0xe3b87c),
+        ThemeAccent::Rose => (0x953653, 0xe798a5),
+        ThemeAccent::Slate => (0x445668, 0xadbdcc),
+    };
     if dark {
         Palette {
             dark,
-            background: 0x101827,
-            surface: 0x1e2b42,
-            ink: 0xf1f6ff,
-            accent,
-            line: 0x384963,
-            shadow: 0x020812,
-            muted: 0xb4c5df,
+            background: 0x151419,
+            surface: 0x1c1b21,
+            ink: 0xece5d7,
+            muted: 0xb7b0a3,
+            accent: night,
+            mark: 0xd8574a,
+            line: 0x504c4e,
+            shadow: 0x060509,
+        }
+    } else if accent == ThemeAccent::Emerald {
+        Palette {
+            dark,
+            background: 0xdde8e1,
+            surface: 0xe8efe9,
+            ink: 0x1a2220,
+            muted: 0x3f4b47,
+            accent: day,
+            mark: 0xa33a41,
+            line: 0xbbc2bd,
+            shadow: 0x1c302d,
         }
     } else {
         Palette {
             dark,
-            background: 0xf3f7fe,
-            surface: 0xffffff,
-            ink: 0x132445,
-            accent,
-            line: 0xc7d6eb,
-            shadow: 0x213351,
-            muted: 0x52617b,
+            background: 0xefe8da,
+            surface: 0xf7f3e9,
+            ink: 0x1c1916,
+            muted: 0x4a453d,
+            accent: day,
+            mark: 0xa3342b,
+            line: 0xc7c3bb,
+            shadow: 0x322921,
         }
     }
 }
 
 pub fn tray_colors(theme: &ThemeSettings, system_dark: bool) -> [u32; 3] {
-    let c = palette(theme, system_dark).settings(false);
+    let c = palette(theme, system_dark);
     [c.surface, c.line, c.ink]
 }
 
@@ -176,6 +163,7 @@ mod tests {
             glass.surface,
             glass.ink,
             glass.accent,
+            glass.mark,
             glass.line,
             glass.shadow,
             glass.muted,
@@ -197,6 +185,47 @@ mod tests {
                 assert_eq!(ui.capsule(true), glass);
                 assert_eq!(ui.capsule(false), ui);
                 assert_ne!(ui.accent, glass.accent);
+            }
+        }
+    }
+
+    #[test]
+    fn paper_and_ink_follow_the_mode_and_preserve_the_monet_fallback() {
+        use ThemeAccent::*;
+        assert_eq!(preset(Blue, false).surface, 0xf7f3e9);
+        assert_eq!(preset(Emerald, false).surface, 0xe8efe9);
+        for dark in [false, true] {
+            assert_eq!(preset(Monet, dark), preset(Blue, dark));
+            for accent in [Blue, Violet, Emerald, Amber, Rose, Slate] {
+                let p = preset(accent, dark);
+                if dark {
+                    assert_eq!(p.background, 0x151419);
+                }
+                let theme = ThemeSettings {
+                    accent,
+                    ..Default::default()
+                };
+                assert_eq!(tray_colors(&theme, dark), [p.surface, p.line, p.ink]);
+            }
+        }
+    }
+
+    #[test]
+    fn fixed_text_colors_keep_contrast_on_both_layers() {
+        use material_colors::color::{y_from_lstar, Rgb};
+        use ThemeAccent::*;
+        let y = |rgb| y_from_lstar(Rgb::from_u32(rgb).as_lstar()) + 5.;
+        for dark in [false, true] {
+            for accent in [Blue, Violet, Emerald, Amber, Rose, Slate] {
+                let p = preset(accent, dark);
+                for bg in [p.surface, p.background] {
+                    for fg in [p.ink, p.muted, p.accent, p.mark] {
+                        let r = y(fg) / y(bg);
+                        let min = if fg == p.mark { 3. } else { 4.5 };
+                        assert!(r.max(1. / r) >= min, "{fg:x} on {bg:x}");
+                    }
+                }
+                assert!(y(p.ink).max(y(p.line)) / y(p.ink).min(y(p.line)) >= 4.5);
             }
         }
     }

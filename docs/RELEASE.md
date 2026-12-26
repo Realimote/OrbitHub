@@ -10,7 +10,7 @@
 - **v1 ≡ v0.1.0**（首个公开发布）；文档里的“v1 范围”指 v0.1.0。
 - v0.x 允许 breaking change；每次 breaking 在 CHANGELOG 标注。
 - `CHANGELOG.md` 用 Keep a Changelog；`Unreleased` → 版本日期。
-- 当前预览版为 `0.2.0-alpha`，对应标签 `v0.2.0-alpha`。预览编号独立于首版功能范围，未开放后续路线图功能。维护者 PR 合并并核对 CI 后，在对应的合并提交上创建标签。当前需手动创建 GitHub Release，勾选 Pre-release，上传同一构建的安装包、便携包和 SHA256SUMS.txt。
+- 预览版 `v0.2.0-alpha` 已发布，当前本地候选为 `v0.3.0-alpha`。预览编号独立于首版功能范围，未开放后续路线图功能。后续版本在维护者 PR 合并并核对 CI 后，在对应的合并提交上创建新标签。手动创建 GitHub Release，勾选 Pre-release，上传同一构建的安装包、便携包和 SHA256SUMS.txt。
 
 ---
 
@@ -23,7 +23,8 @@
 | `SHA256SUMS.txt` | 所有产物校验和 |
 | `CHANGELOG` 片段 | release notes |
 
-- 安装目录：`%LOCALAPPDATA%\Programs\OrbitHub`。
+- 默认安装到 `%LOCALAPPDATA%\Programs\OrbitHub`。从 v0.3.0-alpha 起可浏览或输入当前用户可写的专用目录。安装器拒绝便携目录，新装时遇到同名程序、卸载器或 LICENSE 会提示另选目录。
+- 升级从当前用户的 InstallLocation 读取原路径。要换目录，请先退出环聚并卸载，再选新路径安装。卸载保留配置。
 - 配置：`%APPDATA%\OrbitHub`；缓存/日志：`%LOCALAPPDATA%\OrbitHub`。
 - 卸载默认保留配置；文档说明手动删除路径。
 - 不做 MSI（v1）。
@@ -62,7 +63,9 @@
 
 [windows-build](../.github/workflows/windows-build.yml) 在 Linux 检查工作区，在 Windows 构建应用和回归探针。Phase 3D 增加 OrbitHub-packages-x64 产物，包含安装包、便携包和 SHA256SUMS.txt。工作流仍需在 GitHub 验证，不创建发布草稿。
 
-本地完成 Release 构建后，在仓库根目录运行 python3 scripts/package-release.py，需要 Python 3.11+ 和 NSIS 3。脚本读取 Cargo.toml 中的版本号，在 target 下生成未签名开发产物。进入 target 后用 sha256sum -c SHA256SUMS.txt 检查。卸载只移除应用文件、快捷方式、本程序的登录项和卸载项。如需清除用户数据，请退出程序，备份后手动删除上文列出的配置和缓存目录。
+本地完成 Release 构建后，在仓库根目录运行 python3 scripts/package-release.py，需要 Python 3.11+ 和 NSIS 3。脚本读取 Cargo.toml 中的版本号，在 `target/packages/release/v<版本号>/` 生成未签名产物。进入该目录后用 `sha256sum -c SHA256SUMS.txt` 检查。手测包单独输出到 `target/packages/smoke/`，历史构建按版本保存在 `target/packages/archive/`。CI 只上传 release 子目录内的发布产物。
+
+卸载只移除应用文件、快捷方式、本程序的登录项和卸载项。如需清除用户数据，请退出程序，备份后手动删除上文列出的配置和缓存目录。
 
 下列发布流程仍为目标。
 

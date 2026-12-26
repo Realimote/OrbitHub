@@ -18,6 +18,7 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --all -- --check
       - run: cargo test --workspace --locked
+      - run: python3 -B -m unittest discover -s scripts
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
   windows-exe:
@@ -50,9 +51,9 @@ jobs:
         with:
           name: OrbitHub-packages-x64
           path: |
-            target/OrbitHub_*_x64-setup.exe
-            target/OrbitHub_*_x64-portable.zip
-            target/SHA256SUMS.txt
+            target/packages/release/v*/OrbitHub_*_x64-setup.exe
+            target/packages/release/v*/OrbitHub_*_x64-portable.zip
+            target/packages/release/v*/SHA256SUMS.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:

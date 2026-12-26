@@ -7,9 +7,7 @@
 //! `GetMonitorInfoW` and `GetDpiForMonitor`; the GPUI render path feeds them
 //! logical pixels.
 //!
-//! Ring shape is per `docs/UX.md`: six fixed capsules on a circle in the fixed
-//! order Files / Websites / Applications / Terminal / Search / Settings, empty
-//! centre, ring only in v0.1.
+//! Ring geometry uses fixed slots. Display order is a separate user preference.
 
 /// Number of main capsules (fixed by `docs/UX.md`, v0.1 ring only).
 pub const CAPSULE_COUNT: usize = 6;
@@ -31,7 +29,7 @@ pub const USER_DEFAULT_SCREEN_DPI: u32 = 96;
 pub fn tray_item_size(scale: f32, text_width: u32, text_height: u32) -> (u32, u32) {
     let px = |n: f32| (n * scale).round() as u32;
     (
-        px(172.).max(text_width + px(34.)),
+        px(172. * 0.85).max(text_width + px(34.)),
         px(26.).max(text_height + px(6.)),
     )
 }
@@ -155,8 +153,7 @@ pub fn to_logical(rect: &PhysicalRect, scale: f32) -> LogicalRect {
 
 /// Capsule centres, clockwise from 12 o'clock, in window-local logical pixels.
 ///
-/// Index 0 is Files (top), index 1 Websites (upper right), and so on around the
-/// ring in the fixed `docs/UX.md` order.
+/// The top slot is 0. The category shown there follows the saved ring order.
 pub fn capsule_centers(diameter: f32, radius_ratio: f32) -> [(f32, f32); CAPSULE_COUNT] {
     let centre = diameter / 2.0;
     let radius = diameter * radius_ratio;
@@ -178,9 +175,9 @@ mod tests {
 
     #[test]
     fn tray_is_compact_at_each_scale_and_expands_for_large_text() {
-        assert_eq!(tray_item_size(1., 132, 16), (172, 26));
-        assert_eq!(tray_item_size(1.5, 198, 24), (258, 39));
-        assert_eq!(tray_item_size(2., 264, 32), (344, 52));
+        assert_eq!(tray_item_size(1., 110, 16), (146, 26));
+        assert_eq!(tray_item_size(1.5, 165, 24), (219, 39));
+        assert_eq!(tray_item_size(2., 220, 32), (292, 52));
         assert_eq!(tray_item_size(1., 190, 25), (224, 31));
     }
 
@@ -336,5 +333,99 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+pub const TOOL_WIDTH: u16 = 168;
+pub const TOOL_RAIL: u16 = TOOL_WIDTH + 32;
+pub const MAX_PANEL: u16 = 432;
+pub const MIN_PANEL: u16 = 312;
+
+/// The original ring is an immutable anchor. Only the editor-facing edge moves.
+#[derive(Clone, Copy)]
+pub struct EditArea {
+    ring: PhysicalRect,
+    pub scale: f32,
+    pub available: i32,
+    pub left: bool,
+}
+impl EditArea {
+    pub fn new(ring: PhysicalRect, work: PhysicalRect, scale: f32) -> Self {
+        let before = ring.x - work.x;
+        let after = work.right() - ring.right();
+        let available = before.max(after).max(0);
+        let compact = available < ((TOOL_RAIL + MIN_PANEL) as f32 * scale).round() as i32;
+        let limit = if compact {
+            TOOL_RAIL
+        } else {
+            TOOL_RAIL + MAX_PANEL
+        };
+        let available = available.min((limit as f32 * scale).round() as i32);
+        Self {
+            ring,
+            scale,
+            available,
+            left: before >= after,
+        }
+    }
+
+    /// Reserve the largest panel once. Only the visible region changes afterwards.
+    pub fn window(self) -> PhysicalRect {
+        self.bounds(TOOL_RAIL + MAX_PANEL)
+    }
+
+    pub fn bounds(self, extra: u16) -> PhysicalRect {
+        let width = ((extra as f32 * self.scale).round() as i32).min(self.available);
+        PhysicalRect {
+            x: self.ring.x - if self.left { width } else { 0 },
+            width: self.ring.width + width,
+            ..self.ring
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn editing_keeps_ring_anchored_on_both_sides_at_fractional_dpi() {
+    let work = PhysicalRect::new(-1920, 0, 1920, 1080);
+    for (x, left) in [(-1920, false), (-1300, true), (-720, true)] {
+        let ring = PhysicalRect::new(x, 0, 720, 720);
+        let area = EditArea::new(ring, work, 1.5);
+        assert_eq!(area.bounds(0), ring);
+        assert_eq!(area.left, left);
+        let expanded = area.bounds(720);
+        assert!(expanded.x >= work.x && expanded.right() <= work.right());
+        if left {
+            assert_eq!(expanded.right(), ring.right())
+        } else {
+            assert_eq!(expanded.x, ring.x)
+        }
+        assert_eq!(area.bounds(200).width, 1020);
+        if x == -1300 {
+            assert_eq!(area.bounds(TOOL_RAIL), expanded);
+        }
+    }
+}
+/// Screen coordinates of the carried pill. Only the image crosses monitors.
+/// The original ring and drop targets keep their own scale and origin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DragImage {
+    pub x: i32,
+    pub y: i32,
+    pub slot: usize,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl DragImage {
+    pub fn logical_size(self) -> (f32, f32) {
+        (self.width + 32., self.height + 32.)
+    }
+
+    pub fn bounds(self, scale: f32) -> PhysicalRect {
+        let (width, height) = self.logical_size();
+        let width = physical_ring_size(width, scale);
+        let height = physical_ring_size(height, scale);
+        PhysicalRect::new(self.x - width / 2, self.y - height / 2, width, height)
     }
 }

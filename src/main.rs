@@ -8,6 +8,7 @@ macro_rules! diagnostic {
 }
 
 mod activation;
+mod arrangement;
 mod bookmarks;
 #[cfg(windows)]
 #[path = "platform/catalog.rs"]
@@ -20,7 +21,11 @@ mod everything;
 #[cfg(windows)]
 #[path = "platform/files.rs"]
 mod files;
+#[cfg(windows)]
+#[path = "platform/folders.rs"]
+mod folders;
 mod icons;
+mod import;
 #[cfg(windows)]
 #[path = "platform/instance.rs"]
 mod instance;
@@ -56,6 +61,7 @@ mod runtime {
         LOCAL.get().map(|p| p.join("icons"))
     }
     pub use files::{query as file_search, statuses as providers};
+    pub use folders::browse as browse_folders;
     pub use icons::worker::load as load_icon;
     use platform::ConfigSink;
     use std::{
@@ -106,6 +112,9 @@ mod runtime {
     }
     pub fn session_dir() -> Option<PathBuf> {
         LOCAL.get().map(|p| p.join("sessions"))
+    }
+    pub fn editor_always_on_top() -> bool {
+        snapshot().config.settings.editor_always_on_top
     }
     pub fn show_on_start() -> bool {
         snapshot().config.settings.startup.show_on_start

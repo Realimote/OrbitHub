@@ -1,5 +1,40 @@
 //! Activation rules shared by Orbit Hub, the probe and Linux tests.
 use crate::metrics::TriggerKind;
+use std::time::Instant;
+
+pub struct Dismissal {
+    started: Instant,
+    restore: bool,
+}
+
+impl Dismissal {
+    pub fn new(started: Instant, restore: bool) -> Self {
+        Self { started, restore }
+    }
+
+    // Focus loss during an intentional close revokes the pending return.
+    pub fn restrict_focus(&mut self, restore: bool) {
+        self.restore &= restore;
+    }
+
+    pub fn finish(&self, started: Instant) -> Option<bool> {
+        (self.started == started).then_some(self.restore)
+    }
+}
+
+#[test]
+fn outside_click_during_exit_never_returns_focus_or_restarts_the_timer() {
+    let start = Instant::now();
+    let mut close = Dismissal::new(start, true);
+    assert_eq!(close.finish(start), Some(true));
+    close.restrict_focus(false);
+    close.restrict_focus(true);
+    assert_eq!(close.finish(start), Some(false));
+    assert_eq!(
+        close.finish(start + std::time::Duration::from_millis(1)),
+        None
+    );
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {

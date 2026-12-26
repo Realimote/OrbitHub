@@ -26,7 +26,7 @@ If a task conflicts with a locked decision, **stop and ask**; do not silently re
 
 - Product: **Orbit Hub (环聚)**, a Windows 11 launcher with a radial ring and grouped search results.
 - Repository: [Realimote/OrbitHub](https://github.com/Realimote/OrbitHub).
-- Status: Phase 3D development is closed. [Phase 4A](docs/PHASE-4A.md) is verifying the v0.2.0-alpha preview against the existing v1 scope.
+- Status: Phase 3D development is closed. [Phase 4A](docs/PHASE-4A.md) is verifying the v0.3.0-alpha preview against the existing v1 scope.
 - Target: Windows 11 23H2+ (24H2 acceptance pending), x64.
 - Stack (A-007 locked, supersedes A-001): one non-elevated Rust binary using GPUI 0.2.2 and typed in-process Rust commands and events. Backend uses `windows`, serde, tokio, notify, reqwest and tracing.
 - Development packaging: NSIS per-user + portable ZIP, unsigned, SHA256, updater in v0.2.
@@ -52,7 +52,7 @@ Do not change these without a new entry in `DECISIONS.md`:
 - **No automatic start of third-party apps.** Never launch Everything/Listary on your own.
 - **Windows Search is out of v1.** Do not implement a Windows Search provider unless `DECISIONS.md` changes.
 - **MIT + no external PRs before v0.1.0.** Do not add a CLA, change the license, or open contribution gates without approval.
-- **No full-screen overlay, desktop blur, or Everything HTTP.** Window is ring-sized; inside transparent clicks are swallowed, outside clicks pass through. Everything is IPC-only; do not guide users to enable its HTTP server.
+- **No full-screen overlay, desktop blur, or Everything HTTP.** The ring-sized launcher expands to one side for inline editing. Inside transparent clicks are swallowed and outside clicks pass through. Everything is IPC-only. Do not guide users to enable its HTTP server.
 - **Scope is v0.1 only.** Do not implement v0.2 items opportunistically.
 
 ---
@@ -131,7 +131,7 @@ Do not:
 - Keep view state typed and testable. Use backend commands for platform work.
 - All user-facing strings go through i18n catalogs.
 - Use shared theme tokens for colors, radii and shadows.
-- Keep capsules stationary. Disable idle highlights and stagger for reduced motion.
+- Keep capsules stationary in browse mode and number shortcuts tied to visible slots. Allow internal reordering in edit mode. Disable idle highlights and stagger for reduced motion.
 - Treat untrusted strings as text. URLs are http/https only in v1.
 
 ### Rust
@@ -186,7 +186,7 @@ Do not implement, even if it seems easy:
 - Android client, plugin system, marketplace, cloud sync;
 - AI assistant, web search in the background, clipboard history, window switcher;
 - Windows Search / SystemIndex provider;
-- drag-and-drop onto the ring; per-item drag-to-reorder (v0.2);
+- external drag-and-drop onto the ring or dragging to launch an item;
 - recent items, search history, pinning;
 - third-party layout themes or arbitrary theme code;
 - List theme and its screen-reader escape hatch (v0.2);

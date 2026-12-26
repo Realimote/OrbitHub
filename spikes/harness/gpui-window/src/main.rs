@@ -70,6 +70,9 @@ mod runtime {
     pub fn triggers() -> (bool, bool) {
         (true, true)
     }
+    pub fn editor_always_on_top() -> bool {
+        true
+    }
     pub fn show_on_start() -> bool {
         false
     }

@@ -7,6 +7,24 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0-alpha] — Phase 4A candidate
+
+- Use warm paper, celadon and dark ink surfaces across the ring, search, settings and tray. Cinnabar dots mark the pointer and selected result.
+- Draw the ring from the top and carry the selection arc between shortcuts. Reduced motion keeps all cues static.
+- Separate Win and Win+S latency, missing frames, native key presses and interrupted runs in the local smoke report.
+- Choose a writable per-user installation folder. Upgrades reuse the registered path and uninstall preserves user settings.
+- Keep the ring and shorter, icon-labeled settings capsules anchored as the panel changes size. Show the panel on the chosen side from its first preview.
+- Reorder capsules by dragging into a wider target area or pressing Ctrl + Up/Down.
+- Slide and fade the settings panel, keep the selected capsule raised and return to the same main ring when editing ends. Reduced motion skips the transitions.
+- Navigate settings by row and column with the arrow keys, use Home and End within a row and restore focus per capsule during editing.
+- Keep dragged capsules visible beyond the launcher edges. Release outside to cancel. Enlarge the subring back target without changing the icon.
+- Shorten the search bar and results by 8% and the tray menu's base width by 15%. Validate the target before executing a search menu action.
+- Record the first visible file result paint and summarize local Phase 4 logs by run.
+- Double-click a main capsule to edit its subring. Select empty-search categories with the arrow keys or Tab. Keyboard focus follows reordered settings items.
+- Keep pending orders on blank clicks, require an explicit choice to resolve conflicts, and separate write retries from overwrite requests.
+- Protect navigation, editing and text shortcuts from conflicting global bindings. Existing conflicting bindings remain visible for correction.
+- Use numbered keycaps for visible positions on both rings. Manual test packages now follow the acceptance phase.
+
 ## [0.2.0-alpha] — Phase 4A preview
 
 Phase 3D development is complete. Windows 11 24H2 acceptance remains open.

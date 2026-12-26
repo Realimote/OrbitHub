@@ -35,6 +35,10 @@ pub struct RingView {
 }
 
 impl RingView {
+    pub fn drag_image(&self, _: usize, _: &Window, _: &mut Context<Self>) -> gpui::Div {
+        div()
+    }
+    pub fn drag_failed(&mut self, _: &mut Context<Self>) {}
     pub fn clear_search(&mut self, _: &mut Context<Self>) {}
     /// Build the view; `commands` is the channel back to the launcher controller.
     pub fn new(cx: &mut Context<Self>, window: &mut Window, commands: Sender<Command>) -> Self {
